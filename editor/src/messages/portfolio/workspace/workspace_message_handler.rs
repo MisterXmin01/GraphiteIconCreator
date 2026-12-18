@@ -304,6 +304,12 @@ impl MessageHandler<WorkspaceMessage, WorkspaceMessageContext> for WorkspaceMess
 				let panel_type = PanelType::History;
 				self.toggle_dockable_panel(panel_type, has_active_document, has_no_documents, responses);
 			}
+			WorkspaceMessage::TogglePanelOpen { panel_type } => {
+				if self.panel_layout.focus_document {
+					return;
+				}
+				self.toggle_dockable_panel(panel_type, has_active_document, has_no_documents, responses);
+			}
 			WorkspaceMessage::UpdatePanelsLayout => {
 				let panel_layout = match self.panel_layout.focus_document {
 					true => self.panel_layout.document_only_layout(),
@@ -420,6 +426,11 @@ impl WorkspaceMessageHandler {
 			PanelType::Layers => &[LayoutTarget::LayersPanelControlLeftBar, LayoutTarget::LayersPanelBottomLeftBar, LayoutTarget::LayersPanelBottomRightBar],
 			PanelType::Data => &[LayoutTarget::DataPanel, LayoutTarget::DataPanelContext, LayoutTarget::DataPanelPath],
 			PanelType::Collaboration => &[LayoutTarget::CollaborationPanel],
+			PanelType::IconList => &[LayoutTarget::IconListPanel],
+			PanelType::BoxEditor => &[LayoutTarget::BoxEditorPanel],
+			PanelType::Variables => &[LayoutTarget::VariablesPanel],
+			PanelType::Colors => &[LayoutTarget::ColorsPanel],
+			PanelType::SvgCode => &[LayoutTarget::SvgCodePanel],
 			PanelType::Document | PanelType::Welcome | PanelType::History => return,
 		};
 
@@ -451,6 +462,9 @@ impl WorkspaceMessageHandler {
 			}
 			PanelType::History => {
 				responses.add(HistoryMessage::Refresh);
+			}
+			PanelType::IconList | PanelType::BoxEditor | PanelType::Variables | PanelType::Colors | PanelType::SvgCode => {
+				responses.add(IconSetMessage::MarkDirty);
 			}
 			PanelType::Document | PanelType::Welcome => {
 				// Re-send the welcome screen buttons layout to repopulate after a remount

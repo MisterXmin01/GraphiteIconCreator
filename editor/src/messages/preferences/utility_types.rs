@@ -26,3 +26,31 @@ impl SelectionMode {
 		}
 	}
 }
+
+/// How the interface is sized and which touch aids it shows.
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Hash)]
+pub enum InputMode {
+	/// Follows the device: Spacious on a touchscreen, Compact otherwise.
+	#[default]
+	Auto,
+	/// Dense layout for keyboard, mouse and touchpad.
+	Compact,
+	/// Spacious layout with 44–48 px targets, a floating quick bar, long-press menus and on-screen modifier keys.
+	Touch,
+	/// Compact layout with the touch aids available.
+	Hybrid,
+}
+
+impl InputMode {
+	pub const ALL: [InputMode; 4] = [InputMode::Auto, InputMode::Compact, InputMode::Touch, InputMode::Hybrid];
+
+	pub fn label(self) -> &'static str {
+		match self {
+			InputMode::Auto => "Auto",
+			InputMode::Compact => "Keyboard & Touchpad (Compact)",
+			InputMode::Touch => "Touchscreen (Spacious)",
+			InputMode::Hybrid => "Hybrid",
+		}
+	}
+}

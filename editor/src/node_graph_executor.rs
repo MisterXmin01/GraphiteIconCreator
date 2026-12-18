@@ -175,6 +175,8 @@ struct SentGraph {
 enum ExportTarget {
 	File(ExportConfig),
 	Clipboard(u64),
+	/// A render of one icon's artwork for the icon set (its code inspector, previews or batch export).
+	IconSet(u64),
 }
 
 #[derive(Debug, Clone)]
@@ -303,6 +305,35 @@ impl NodeGraphExecutor {
 			Ok(()) => Message::NoOp,
 			Err(_) => no_svg,
 		}
+	}
+
+	/// Renders the content of an icon's artboard (without the artboard's backdrop) at its own coordinates, as SVG or, given a scale, as raster pixels.
+	pub fn submit_icon_render(&mut self, document: &DocumentMessageHandler, artboard: LayerNodeIdentifier, size: DVec2, raster_scale: Option<f64>, request: u64) -> Result<(), String> {
+		let interface = &document.network_interface;
+		let mut network = interface.document_network().clone();
+		let content = network
+			.nodes
+			.get(&artboard.to_node())
+			.and_then(|node| node.inputs.get(1))
+			.cloned()
+			.ok_or_else(|| "The icon's artboard is missing".to_string())?;
+		network.exports = vec![content];
+
+		let scale = raster_scale.unwrap_or(1.);
+		let viewport = Footprint {
+			resolution: (size * scale).round().max(DVec2::ONE).as_uvec2(),
+			transform: DAffine2::IDENTITY,
+			..Default::default()
+		};
+		let render_config = RenderConfig {
+			viewport,
+			scale,
+			export_format: if raster_scale.is_some() { ExportFormat::Raster } else { ExportFormat::Svg },
+			for_export: true,
+			..Default::default()
+		};
+		let overlay = document_overlay(&interface.previewed_nodes(), &interface.layer_paths());
+		self.queue_export(network, overlay, document.resources.registry.clone(), render_config, ExportTarget::IconSet(request))
 	}
 
 	pub fn submit_thumbnails_in_view(&self, document: &DocumentMessageHandler, document_id: DocumentId) {
@@ -1143,6 +1174,20 @@ impl NodeGraphExecutor {
 						};
 						responses.add(ClipboardMessage::Rendered { id, svg });
 					}
+					ExportTarget::IconSet(request) => {
+						let (svg, raster) = match value {
+							TaggedValue::RenderOutput(RenderOutput {
+								data: RenderOutputType::Svg { svg, .. },
+								..
+							}) => (Some(svg), None),
+							TaggedValue::RenderOutput(RenderOutput {
+								data: RenderOutputType::Buffer { data, width, height },
+								..
+							}) => (None, Some((data, width, height))),
+							_ => (None, None),
+						};
+						responses.add(IconSetMessage::Rendered { request, svg, raster });
+					}
 				};
 			}
 			(ExecutionResult::Error(errors), _) => Some(errors.to_string()),
@@ -1161,6 +1206,9 @@ impl NodeGraphExecutor {
 				title: "Unable to export document".to_string(),
 				description: failure.unwrap_or_else(|| "The node graph has errors that prevent it from rendering.".to_string()),
 			}),
+			ExportTarget::IconSet(request) => {
+				responses.add(IconSetMessage::Rendered { request, svg: None, raster: None });
+			}
 			ExportTarget::Clipboard(id) => {
 				responses.add(ClipboardMessage::Rendered { id, svg: None });
 				if let Some(description) = failure {

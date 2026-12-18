@@ -2968,6 +2968,7 @@ dependencies = [
  "peer-transport",
  "preprocessor",
  "reqwest",
+ "roxmltree 0.21.2",
  "serde",
  "serde_bytes",
  "serde_json",

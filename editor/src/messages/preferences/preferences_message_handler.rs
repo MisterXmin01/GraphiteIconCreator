@@ -1,6 +1,6 @@
 use crate::consts::{UI_SCALE_DEFAULT, VIEWPORT_ZOOM_WHEEL_RATE};
 use crate::messages::input_mapper::key_mapping::MappingVariant;
-use crate::messages::preferences::SelectionMode;
+use crate::messages::preferences::{InputMode, SelectionMode};
 use crate::messages::prelude::*;
 use crate::messages::tool::utility_types::ToolType;
 use graph_ui::wire::WireStyle;
@@ -20,6 +20,7 @@ pub struct PreferencesMessageHandler {
 	pub graph_wire_style: WireStyle,
 	pub viewport_zoom_wheel_rate: f64,
 	pub ui_scale: f64,
+	pub input_mode: InputMode,
 	pub disable_ui_acceleration: bool,
 	pub save_with_history: bool,
 	/// This person's id across documents. A decimal string, since the browser's JSON loses 64-bit precision.
@@ -54,6 +55,7 @@ impl Default for PreferencesMessageHandler {
 			graph_wire_style: WireStyle::default(),
 			viewport_zoom_wheel_rate: VIEWPORT_ZOOM_WHEEL_RATE,
 			ui_scale: UI_SCALE_DEFAULT,
+			input_mode: InputMode::Auto,
 			disable_ui_acceleration: true, // TODO: Set this back to false once we have ui acceleration working more reliably
 			save_with_history: false,
 			user_id: crate::application::generate_uuid(),
@@ -92,6 +94,7 @@ impl MessageHandler<PreferencesMessage, PreferencesMessageContext<'_>> for Prefe
 					zoom_with_scroll: self.zoom_with_scroll,
 				});
 				responses.add(FrontendMessage::UpdateUIScale { scale: self.ui_scale });
+				responses.add(FrontendMessage::UpdateInputMode { mode: self.input_mode });
 				responses.add(ToolMessage::RefreshToolShelf);
 			}
 			PreferencesMessage::ResetToDefaults => {
@@ -134,6 +137,10 @@ impl MessageHandler<PreferencesMessage, PreferencesMessageContext<'_>> for Prefe
 			PreferencesMessage::UIScale { scale } => {
 				self.ui_scale = scale;
 				responses.add(FrontendMessage::UpdateUIScale { scale: self.ui_scale });
+			}
+			PreferencesMessage::InputMode { mode } => {
+				self.input_mode = mode;
+				responses.add(FrontendMessage::UpdateInputMode { mode });
 			}
 			PreferencesMessage::DisableUIAcceleration { disable_ui_acceleration } => {
 				self.disable_ui_acceleration = disable_ui_acceleration;

@@ -196,6 +196,55 @@ pub fn grid_overlay(document: &DocumentMessageHandler, overlay_context: &mut Ove
 	}
 }
 
+/// The color of the icon keylines, a muted magenta that stands apart from the grid.
+const KEYLINE_COLOR: &str = "#d46bd480";
+const THEME_BLOCK_COLOR: &str = "#ffffff30";
+
+/// Draws the keyline shapes (circle, square, tall and wide rectangles, diagonals) inside every icon artboard.
+/// They follow the common 24-unit icon grid: a 20-unit circle, an 18-unit square and 16 × 20 rectangles within the padded live area.
+pub fn keyline_overlay(document: &DocumentMessageHandler, overlay_context: &mut OverlayContext) {
+	let settings = &document.icon_set.keylines;
+	let to_viewport = document.metadata().document_to_viewport;
+	let zoom = to_viewport.transform_vector2(DVec2::X).length();
+
+	for (location, size) in crate::messages::portfolio::icon_set::keyline_icon_frames(document) {
+		let unit = size / 24.;
+		let padding = size * settings.padding;
+		let center = location + size / 2.;
+		let live = size - padding * 2.;
+
+		let rect = |half: DVec2| Quad::from_box([center - half, center + half]);
+		if settings.circle {
+			let radius = live.min_element() / 2. * zoom;
+			overlay_context.dashed_ellipse(to_viewport.transform_point2(center), radius, radius, None, None, None, None, None, Some(KEYLINE_COLOR), Some(1.), Some(0.), None);
+		}
+		if settings.square {
+			overlay_context.quad(to_viewport * rect(unit * 9.), Some(KEYLINE_COLOR), None);
+		}
+		if settings.tall_rectangle {
+			overlay_context.quad(to_viewport * rect(DVec2::new(unit.x * 8., live.y / 2.)), Some(KEYLINE_COLOR), None);
+		}
+		if settings.wide_rectangle {
+			overlay_context.quad(to_viewport * rect(DVec2::new(live.x / 2., unit.y * 8.)), Some(KEYLINE_COLOR), None);
+		}
+		if settings.diagonals {
+			let (min, max) = (location + padding, location + size - padding);
+			overlay_context.line(to_viewport.transform_point2(min), to_viewport.transform_point2(max), Some(KEYLINE_COLOR), None);
+			overlay_context.line(to_viewport.transform_point2(DVec2::new(max.x, min.y)), to_viewport.transform_point2(DVec2::new(min.x, max.y)), Some(KEYLINE_COLOR), None);
+			overlay_context.line(to_viewport.transform_point2(DVec2::new(center.x, min.y)), to_viewport.transform_point2(DVec2::new(center.x, max.y)), Some(KEYLINE_COLOR), None);
+			overlay_context.line(to_viewport.transform_point2(DVec2::new(min.x, center.y)), to_viewport.transform_point2(DVec2::new(max.x, center.y)), Some(KEYLINE_COLOR), None);
+		}
+	}
+}
+
+/// Outlines the bright and dark theme blocks of the icon set's layout.
+pub fn theme_block_overlay(document: &DocumentMessageHandler, overlay_context: &mut OverlayContext) {
+	let to_viewport = document.metadata().document_to_viewport;
+	for (_, location, size) in crate::messages::portfolio::icon_set::theme_block_frames(document) {
+		overlay_context.dashed_quad(to_viewport * Quad::from_box([location, location + size]), Some(THEME_BLOCK_COLOR), None, Some(4.), Some(4.), None);
+	}
+}
+
 pub fn overlay_options(snapping_state: &SnappingState) -> Vec<LayoutGroup> {
 	let grid = &snapping_state.grid;
 	let mut widgets = Vec::new();

@@ -214,6 +214,15 @@ pub enum FrontendMessage {
 	UpdateRenderStatus {
 		status: RenderStatus,
 	},
+	/// The cleaned SVG markup of the selected icon, for the SVG Code panel and its actual-size previews.
+	UpdateInputMode {
+		mode: crate::messages::preferences::InputMode,
+	},
+	UpdateIconCode {
+		name: String,
+		svg: String,
+		size: f64,
+	},
 	/// Gives the frontend the canvas images it lacks, and names every canvas the latest render uses so it can drop the rest.
 	UpdateImageData {
 		image_data: Vec<RasterizedImage>,

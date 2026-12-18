@@ -1,3 +1,9 @@
+// Modifiers held down with the on-screen Shift, Ctrl and Alt toggles of the touch quick bar, as the same bitfield
+let onScreenModifiers = 0;
+export function setOnScreenModifiers(bitfield: number) {
+	onScreenModifiers = bitfield;
+}
+
 export function makeKeyboardModifiersBitfield(e: WheelEvent | PointerEvent | MouseEvent | KeyboardEvent): number {
 	return (
 		// Shift (all platforms)
@@ -7,7 +13,8 @@ export function makeKeyboardModifiersBitfield(e: WheelEvent | PointerEvent | Mou
 		// Control (all platforms)
 		(Number(e.ctrlKey) << 2) |
 		// Meta (Windows/Linux) or Command (Mac)
-		(Number(e.metaKey) << 3)
+		(Number(e.metaKey) << 3) |
+		onScreenModifiers
 	);
 }
 

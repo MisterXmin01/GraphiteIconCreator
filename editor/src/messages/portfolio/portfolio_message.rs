@@ -27,6 +27,8 @@ pub enum PortfolioMessage {
 	#[child]
 	History(HistoryMessage),
 	#[child]
+	IconSet(IconSetMessage),
+	#[child]
 	Sync(SyncMessage),
 	#[child]
 	Workspace(WorkspaceMessage),

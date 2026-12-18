@@ -6,6 +6,13 @@
 	import type { PortfolioStore } from "/src/stores/portfolio";
 	import type { DockingSplitDirection, DocumentInfo, EditorWrapper, PanelGroupState, PanelLayoutSubdivision, PanelType } from "/wrapper/pkg/graphite_wasm_wrapper";
 
+	const PANEL_LABELS: Partial<Record<string, string>> = {
+		IconList: "Icon List",
+		BoxEditor: "Box Editor",
+		Variables: "Global Variables",
+		SvgCode: "SVG Code",
+	};
+
 	const MIN_PANEL_SIZE = 100;
 	const DOUBLE_CLICK_MILLISECONDS = 500;
 	// Must match DOCUMENT_PANEL_SHARE / NON_DOCUMENT_PANEL_SHARE in utility_types.rs
@@ -223,7 +230,7 @@
 		<Panel
 			panelId={String(group.id)}
 			panelTypes={group.state.tabs}
-			tabLabels={group.state.tabs.map((name) => ({ name }))}
+			tabLabels={group.state.tabs.map((name) => ({ name: PANEL_LABELS[name] || name }))}
 			tabActiveIndex={Number(group.state.active_tab_index)}
 			clickAction={(tabIndex) => editor.setPanelGroupActiveTab(group.id, tabIndex)}
 			reorderAction={(oldIndex, newIndex) => editor.reorderPanelGroupTab(group.id, oldIndex, newIndex)}

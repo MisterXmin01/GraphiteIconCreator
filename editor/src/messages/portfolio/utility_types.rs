@@ -1,5 +1,6 @@
 /// Proportional share (0-1) for the document panel's side when splitting adjacent to non-document panels.
-const DOCUMENT_PANEL_SHARE: f64 = 0.8;
+// The icon-set panels hold forms and code, so the side column gets more room than in a drawing layout
+const DOCUMENT_PANEL_SHARE: f64 = 0.7;
 /// Proportional share for each side when neither (or both) contain the document panel.
 const EQUAL_PANEL_SHARE: f64 = 0.5;
 
@@ -14,6 +15,11 @@ pub enum PanelType {
 	Data,
 	Collaboration,
 	History,
+	IconList,
+	BoxEditor,
+	Variables,
+	Colors,
+	SvgCode,
 }
 
 impl From<String> for PanelType {
@@ -26,6 +32,11 @@ impl From<String> for PanelType {
 			"Data" => PanelType::Data,
 			"Collaboration" => PanelType::Collaboration,
 			"History" => PanelType::History,
+			"IconList" => PanelType::IconList,
+			"BoxEditor" => PanelType::BoxEditor,
+			"Variables" => PanelType::Variables,
+			"Colors" => PanelType::Colors,
+			"SvgCode" => PanelType::SvgCode,
 			_ => panic!("Unknown panel type: {value}"),
 		}
 	}
@@ -33,7 +44,40 @@ impl From<String> for PanelType {
 
 impl PanelType {
 	pub fn non_document_panels() -> &'static [PanelType] {
-		&[PanelType::Layers, PanelType::Inspector, PanelType::Data, PanelType::Collaboration, PanelType::History]
+		&[
+			PanelType::Layers,
+			PanelType::Inspector,
+			PanelType::Data,
+			PanelType::Collaboration,
+			PanelType::History,
+			PanelType::IconList,
+			PanelType::BoxEditor,
+			PanelType::Variables,
+			PanelType::Colors,
+			PanelType::SvgCode,
+		]
+	}
+
+	/// The panels added for the icon-set workflow, whose layouts the icon-set handler sends.
+	pub fn icon_set_panels() -> &'static [PanelType] {
+		&[PanelType::IconList, PanelType::BoxEditor, PanelType::Variables, PanelType::Colors, PanelType::SvgCode]
+	}
+
+	pub fn label(self) -> &'static str {
+		match self {
+			PanelType::Welcome => "Welcome",
+			PanelType::Document => "Document",
+			PanelType::Layers => "Layers",
+			PanelType::Inspector => "Inspector",
+			PanelType::Data => "Data",
+			PanelType::Collaboration => "Collaboration",
+			PanelType::History => "History",
+			PanelType::IconList => "Icon List",
+			PanelType::BoxEditor => "Box Editor",
+			PanelType::Variables => "Global Variables",
+			PanelType::Colors => "Colors",
+			PanelType::SvgCode => "SVG Code",
+		}
 	}
 }
 
@@ -309,7 +353,10 @@ impl WorkspacePanelLayout {
 	fn restore_panel_to_default_position(&mut self, panel_type: PanelType) {
 		let beside = match panel_type {
 			PanelType::Collaboration => Some(PanelType::Inspector),
-			PanelType::History => Some(PanelType::Layers),
+			PanelType::History => Some(PanelType::Inspector),
+			PanelType::BoxEditor | PanelType::Variables | PanelType::Colors => Some(PanelType::Layers),
+			PanelType::IconList => Some(PanelType::Layers),
+			PanelType::SvgCode => Some(PanelType::Inspector),
 			_ => None,
 		};
 		if let Some(beside) = beside
@@ -394,7 +441,7 @@ impl Default for WorkspacePanelLayout {
 		// Default layout (sizes are recalculated by `recalculate_default_sizes` before being sent to the frontend):
 		// Row [
 		//   Column [Document]
-		//   Column [Inspector, Layers]
+		//   Column [Tabs [Icon List, Layers, Box Editor, Global Variables, Colors], Tabs [SVG Code, Inspector, History]]
 		// ]
 		Self {
 			root: PanelLayoutSubdivision::Split {
@@ -421,21 +468,21 @@ impl Default for WorkspacePanelLayout {
 									subdivision: PanelLayoutSubdivision::PanelGroup {
 										id: PanelGroupId(1),
 										state: PanelGroupState {
-											tabs: vec![PanelType::Inspector],
+											tabs: vec![PanelType::IconList, PanelType::Layers, PanelType::BoxEditor, PanelType::Variables, PanelType::Colors],
 											active_tab_index: 0,
 										},
 									},
-									size: EQUAL_PANEL_SHARE,
+									size: 0.6,
 								},
 								SplitChild {
 									subdivision: PanelLayoutSubdivision::PanelGroup {
 										id: PanelGroupId(2),
 										state: PanelGroupState {
-											tabs: vec![PanelType::Layers],
+											tabs: vec![PanelType::SvgCode, PanelType::Inspector, PanelType::History],
 											active_tab_index: 0,
 										},
 									},
-									size: EQUAL_PANEL_SHARE,
+									size: 0.4,
 								},
 							],
 						},

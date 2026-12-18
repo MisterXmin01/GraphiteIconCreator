@@ -146,6 +146,10 @@ pub struct DocumentMessageHandler {
 	pub snapping_state: SnappingState,
 	/// Sets whether or not the node graph is drawn (as an overlay) on top of the viewport area, or otherwise if it's hidden.
 	pub graph_view_overlay_open: bool,
+	/// The icon-set settings: layout, variant generation rules, lineage, variables, palette and export options.
+	/// Persisted alongside the view settings in the document's container.
+	#[serde(skip)]
+	pub icon_set: crate::messages::portfolio::icon_set::utility_types::IconSetConfig,
 	/// The current opacity of the faded node graph background that covers up the artwork.
 	pub graph_fade_artwork_percentage: f64,
 	// TODO: Eventually remove this document upgrade code
@@ -238,6 +242,7 @@ impl Default for DocumentMessageHandler {
 			document_ptz: PTZ::default(),
 			render_mode: RenderMode::default(),
 			overlays_visibility_settings: OverlaysVisibilitySettings::default(),
+			icon_set: Default::default(),
 			rulers_visible: true,
 			graph_view_overlay_open: false,
 			snapping_state: SnappingState::default(),
@@ -846,6 +851,10 @@ impl MessageHandler<DocumentMessage, DocumentMessageContext<'_>> for DocumentMes
 				if self.snapping_state.grid_visible {
 					grid_overlay(self, &mut overlay_context)
 				}
+				if self.icon_set.keylines.visible {
+					crate::messages::portfolio::document::overlays::grid_overlays::keyline_overlay(self, &mut overlay_context);
+				}
+				crate::messages::portfolio::document::overlays::grid_overlays::theme_block_overlay(self, &mut overlay_context);
 			}
 			DocumentMessage::GridVisibility { visible } => {
 				self.snapping_state.grid_visible = visible;
@@ -2572,7 +2581,7 @@ impl DocumentMessageHandler {
 	fn storage_view_settings(&self) -> std::collections::BTreeMap<String, document_graph_storage::Value> {
 		use crate::messages::portfolio::document::utility_types::network_interface::storage_metadata::DocumentSettings;
 
-		DocumentSettings {
+		let mut map = DocumentSettings {
 			document_ptz: &self.document_ptz,
 			render_mode: &self.render_mode,
 			overlays_visibility: &self.overlays_visibility_settings,
@@ -2580,7 +2589,16 @@ impl DocumentMessageHandler {
 			snapping_state: &self.snapping_state,
 			collapsed: &self.collapsed,
 		}
-		.to_view_map()
+		.to_view_map();
+
+		use crate::messages::portfolio::icon_set::utility_types::ICON_SET_VIEW_KEY;
+		match document_graph_storage::to_value(&self.icon_set) {
+			Ok(value) => {
+				map.insert(ICON_SET_VIEW_KEY.to_string(), value);
+			}
+			Err(error) => log::error!("Failed to serialize the icon set settings: {error}"),
+		}
+		map
 	}
 
 	/// Restore `view_settings` map into the document.
@@ -2608,6 +2626,9 @@ impl DocumentMessageHandler {
 		}
 		if let Some(value) = decode(view_settings, doc::COLLAPSED) {
 			self.collapsed = value;
+		}
+		if let Some(value) = decode(view_settings, crate::messages::portfolio::icon_set::utility_types::ICON_SET_VIEW_KEY) {
+			self.icon_set = value;
 		}
 	}
 

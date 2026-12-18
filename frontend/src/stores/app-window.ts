@@ -1,7 +1,7 @@
 import { writable } from "svelte/store";
 import type { Writable } from "svelte/store";
 import type { SubscriptionsRouter } from "/src/subscriptions-router";
-import type { AppWindowPlatform } from "/wrapper/pkg/graphite_wasm_wrapper";
+import type { AppWindowPlatform, InputMode } from "/wrapper/pkg/graphite_wasm_wrapper";
 
 export type AppWindowStore = ReturnType<typeof createAppWindowStore>;
 
@@ -11,6 +11,7 @@ type AppWindowStoreState = {
 	fullscreen: boolean;
 	viewportHolePunch: boolean;
 	uiScale: number;
+	inputMode: InputMode;
 };
 const initialState: AppWindowStoreState = {
 	platform: "Web",
@@ -18,6 +19,7 @@ const initialState: AppWindowStoreState = {
 	fullscreen: false,
 	viewportHolePunch: false,
 	uiScale: 1,
+	inputMode: "Auto",
 };
 
 let subscriptionsRouter: SubscriptionsRouter | undefined = undefined;
@@ -67,7 +69,20 @@ export function createAppWindowStore(subscriptions: SubscriptionsRouter) {
 		});
 	});
 
+	subscriptions.subscribeFrontendMessage("UpdateInputMode", (data) => {
+		update((state) => {
+			state.inputMode = data.mode;
+			return state;
+		});
+	});
+
 	return { subscribe };
+}
+
+// Resolves Auto to Touch on devices whose main pointer is coarse (a finger), else Compact
+export function effectiveInputMode(mode: InputMode): Exclude<InputMode, "Auto"> {
+	if (mode !== "Auto") return mode;
+	return window.matchMedia?.("(pointer: coarse)").matches ? "Touch" : "Compact";
 }
 
 export function destroyAppWindowStore() {
@@ -79,4 +94,5 @@ export function destroyAppWindowStore() {
 	subscriptions.unsubscribeFrontendMessage("UpdateFullscreen");
 	subscriptions.unsubscribeFrontendMessage("UpdateViewportHolePunch");
 	subscriptions.unsubscribeFrontendMessage("UpdateUIScale");
+	subscriptions.unsubscribeFrontendMessage("UpdateInputMode");
 }

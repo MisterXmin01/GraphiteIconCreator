@@ -80,6 +80,18 @@ define_layout_target!(
 	/// The body of the Inspector containing many collapsable sections.
 	Inspector,
 	CollaborationPanel,
+	/// The icon set's list of icons and variants with their IDs, layout settings and regeneration controls.
+	IconListPanel,
+	/// Numeric size, scale, position, rotation and corner controls for the selection.
+	BoxEditorPanel,
+	/// Named reusable values bound to layers across the icon set.
+	VariablesPanel,
+	/// The icon set's palette and theme transition rules.
+	ColorsPanel,
+	/// The header of the SVG code inspector, whose code and previews are sent separately.
+	SvgCodePanel,
+	/// The tabbed workflow toolbar along the top of the window.
+	TopToolbar,
 	/// The contextual input key/mouse combination shortcuts shown in the status bar at the bottom of the window.
 	StatusBarHints,
 	/// The version information shown in the status bar at the bottom right of the window.

@@ -2,6 +2,7 @@ use crate::messages::debug::utility_types::MessageLoggingVerbosity;
 use crate::messages::input_mapper::utility_types::macros::action_shortcut;
 use crate::messages::layout::utility_types::menu_sections::{MenuAvailability, edit_menu_sections, layer_menu_sections, select_menu_sections};
 use crate::messages::layout::utility_types::widget_prelude::*;
+use crate::messages::portfolio::utility_types::PanelType;
 use crate::messages::prelude::*;
 
 #[derive(Debug, Clone, Default, ExtractField)]
@@ -14,6 +15,7 @@ pub struct MenuBarMessageHandler {
 	pub data_panel_open: bool,
 	pub collaboration_panel_open: bool,
 	pub history_panel_open: bool,
+	pub icon_set_panels_open: Vec<PanelType>,
 	pub layers_panel_open: bool,
 	pub inspector_open: bool,
 	pub focus_document: bool,
@@ -305,6 +307,16 @@ impl LayoutHolder for MenuBarMessageHandler {
 							.on_commit(|_| WorkspaceMessage::ToggleHistoryPanelOpen.into())
 							.disabled(self.focus_document),
 					],
+					PanelType::icon_set_panels()
+						.iter()
+						.map(|&panel_type| {
+							MenuListEntry::new(panel_type.label())
+								.label(panel_type.label())
+								.icon(if self.icon_set_panels_open.contains(&panel_type) { "CheckboxChecked" } else { "CheckboxUnchecked" })
+								.on_commit(move |_| WorkspaceMessage::TogglePanelOpen { panel_type }.into())
+								.disabled(self.focus_document)
+						})
+						.collect(),
 				])
 				.widget_instance(),
 			TextButton::new("Help")

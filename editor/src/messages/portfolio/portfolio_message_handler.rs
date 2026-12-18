@@ -59,6 +59,7 @@ pub struct PortfolioMessageHandler {
 	ingest: IngestMessageHandler,
 	history: HistoryMessageHandler,
 	sync: SyncMessageHandler,
+	icon_set: IconSetMessageHandler,
 	pub executor: NodeGraphExecutor,
 	pub selection_mode: SelectionMode,
 	pub workspace: WorkspaceMessageHandler,
@@ -162,6 +163,15 @@ impl MessageHandler<PortfolioMessage, PortfolioMessageContext<'_>> for Portfolio
 				};
 				self.sync.process_message(message, responses, context);
 			}
+			PortfolioMessage::IconSet(message) => {
+				let context = IconSetMessageContext {
+					documents: &mut self.documents,
+					active_document_id: self.active_document_id,
+					executor: &mut self.executor,
+					panel_layout: &self.workspace.panel_layout,
+				};
+				self.icon_set.process_message(message, responses, context);
+			}
 			PortfolioMessage::Workspace(message) => {
 				let context = WorkspaceMessageContext {
 					has_active_document: self.active_document_id.is_some(),
@@ -174,6 +184,7 @@ impl MessageHandler<PortfolioMessage, PortfolioMessageContext<'_>> for Portfolio
 			// Messages
 			PortfolioMessage::Init => {
 				self.executor.forget_canvas_images();
+				responses.add(IconSetMessage::Init);
 
 				// Tell frontend to load persistent preferences
 				responses.add(FrontendMessage::TriggerLoadPreferences);
@@ -1246,6 +1257,7 @@ impl PortfolioMessageHandler {
 			ingest: Default::default(),
 			history: Default::default(),
 			sync: Default::default(),
+			icon_set: Default::default(),
 			executor,
 			selection_mode: Default::default(),
 			workspace: Default::default(),

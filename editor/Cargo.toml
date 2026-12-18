@@ -55,6 +55,7 @@ tsify = { workspace = true }
 dyn-any = { workspace = true }
 num_enum = { workspace = true }
 usvg = { workspace = true }
+roxmltree = "0.21"
 simplecss = { workspace = true }
 once_cell = { workspace = true }
 web-sys = { workspace = true }

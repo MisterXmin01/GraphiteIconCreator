@@ -2,12 +2,17 @@
 	import { getContext, onDestroy, tick } from "svelte";
 	import LayoutCol from "/src/components/layout/LayoutCol.svelte";
 	import LayoutRow from "/src/components/layout/LayoutRow.svelte";
+	import BoxEditor from "/src/components/panels/BoxEditor.svelte";
 	import Collaboration from "/src/components/panels/Collaboration.svelte";
+	import Colors from "/src/components/panels/Colors.svelte";
 	import Data from "/src/components/panels/Data.svelte";
 	import Document from "/src/components/panels/Document.svelte";
 	import History from "/src/components/panels/History.svelte";
+	import IconList from "/src/components/panels/IconList.svelte";
 	import Inspector from "/src/components/panels/Inspector.svelte";
 	import Layers from "/src/components/panels/Layers.svelte";
+	import SvgCode from "/src/components/panels/SvgCode.svelte";
+	import Variables from "/src/components/panels/Variables.svelte";
 	import Welcome from "/src/components/panels/Welcome.svelte";
 	import IconButton from "/src/components/widgets/buttons/IconButton.svelte";
 	import TextLabel from "/src/components/widgets/labels/TextLabel.svelte";
@@ -24,6 +29,11 @@
 		Inspector,
 		Data,
 		Collaboration,
+		IconList,
+		BoxEditor,
+		Variables,
+		Colors,
+		SvgCode,
 	};
 	const BUTTON_LEFT = 0;
 	const BUTTON_MIDDLE = 1;

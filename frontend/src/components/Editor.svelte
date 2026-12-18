@@ -346,4 +346,45 @@
 		font-stretch: normal;
 		src: url("/node_modules/@fontsource/stix-two-math/files/stix-two-math-latin-400-normal.woff2") format("woff2");
 	}
+
+	// Touchscreen (Spacious) input mode: taller widgets and at least 44 px touch targets
+	:global(html[data-input-mode="Touch"]) {
+		:global(.text-button),
+		:global(.number-input),
+		:global(.text-input),
+		:global(.dropdown-input),
+		:global(.radio-input),
+		:global(.color-input) {
+			--widget-height: 32px;
+		}
+
+		:global(.icon-button),
+		:global(.checkbox-input),
+		:global(.tool-shelf .icon-button),
+		:global(.text-button) {
+			position: relative;
+		}
+
+		// Invisible padding grows each button's touch target to 44 px without moving the layout
+		:global(.icon-button)::after,
+		:global(.checkbox-input)::after {
+			content: "";
+			position: absolute;
+			left: 50%;
+			top: 50%;
+			width: max(100%, 44px);
+			height: max(100%, 44px);
+			transform: translate(-50%, -50%);
+		}
+
+		:global(.icon-button.size-16),
+		:global(.icon-button.size-24) {
+			min-width: 32px;
+			min-height: 32px;
+		}
+
+		:global(.top-toolbar) {
+			height: 52px;
+		}
+	}
 </style>

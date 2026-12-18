@@ -230,7 +230,39 @@ impl PreferencesDialogMessageHandler {
 					.widget_instance(),
 			];
 
-			rows.extend_from_slice(&[header, scale_label, scale]);
+			let input_mode_description = "
+				How the interface is sized for your input device.\n\
+				\n\
+				**Auto** picks Touchscreen on touch devices and Compact otherwise.\n\
+				**Keyboard & Touchpad (Compact)** keeps the dense layout.\n\
+				**Touchscreen (Spacious)** enlarges targets to 44–48 px and adds a floating quick bar, long-press menus and on-screen Shift, Ctrl and Alt keys.\n\
+				**Hybrid** keeps the compact layout with the touch aids available.\n\
+				\n\
+				*Default: Auto.*
+				"
+			.trim();
+			let input_mode_label = vec![
+				Separator::new(SeparatorStyle::Unrelated).widget_instance(),
+				Separator::new(SeparatorStyle::Unrelated).widget_instance(),
+				TextLabel::new("Input Mode").tooltip_label("Input Mode").tooltip_description(input_mode_description).widget_instance(),
+			];
+			let input_mode_entries = vec![
+				crate::messages::preferences::InputMode::ALL
+					.into_iter()
+					.map(|mode| MenuListEntry::new(format!("{mode:?}")).label(mode.label()).on_update(move |_| PreferencesMessage::InputMode { mode }.into()))
+					.collect(),
+			];
+			let input_mode = vec![
+				Separator::new(SeparatorStyle::Unrelated).widget_instance(),
+				Separator::new(SeparatorStyle::Unrelated).widget_instance(),
+				DropdownInput::new(input_mode_entries)
+					.selected_index(crate::messages::preferences::InputMode::ALL.iter().position(|&mode| mode == preferences.input_mode).map(|index| index as u32))
+					.tooltip_label("Input Mode")
+					.tooltip_description(input_mode_description)
+					.widget_instance(),
+			];
+
+			rows.extend_from_slice(&[header, scale_label, scale, input_mode_label, input_mode]);
 		}
 
 		// ============

@@ -1,4 +1,4 @@
-use crate::messages::preferences::SelectionMode;
+use crate::messages::preferences::{InputMode, SelectionMode};
 use crate::messages::prelude::*;
 use graph_ui::wire::WireStyle;
 
@@ -29,6 +29,9 @@ pub enum PreferencesMessage {
 	},
 	UIScale {
 		scale: f64,
+	},
+	InputMode {
+		mode: InputMode,
 	},
 	DisableUIAcceleration {
 		disable_ui_acceleration: bool,

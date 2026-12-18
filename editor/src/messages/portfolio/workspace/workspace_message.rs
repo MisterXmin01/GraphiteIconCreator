@@ -36,6 +36,9 @@ pub enum WorkspaceMessage {
 	ToggleDataPanelOpen,
 	ToggleCollaborationPanelOpen,
 	ToggleHistoryPanelOpen,
+	TogglePanelOpen {
+		panel_type: PanelType,
+	},
 	ToggleInspectorOpen,
 	ToggleLayersPanelOpen,
 	UpdatePanelsLayout,

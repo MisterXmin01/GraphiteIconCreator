@@ -9,6 +9,9 @@
 	import PanelSubdivision from "/src/components/window/PanelSubdivision.svelte";
 	import StatusBar from "/src/components/window/StatusBar.svelte";
 	import TitleBar from "/src/components/window/TitleBar.svelte";
+	import TopToolbar from "/src/components/window/TopToolbar.svelte";
+	import TouchQuickBar from "/src/components/window/TouchQuickBar.svelte";
+	import { effectiveInputMode } from "/src/stores/app-window";
 	import type { AppWindowStore } from "/src/stores/app-window";
 	import type { DialogStore } from "/src/stores/dialog";
 	import type { PortfolioStore } from "/src/stores/portfolio";
@@ -18,16 +21,23 @@
 	const tooltip = getContext<TooltipStore>("tooltip");
 	const appWindow = getContext<AppWindowStore>("appWindow");
 	const portfolio = getContext<PortfolioStore>("portfolio");
+
+	$: inputMode = effectiveInputMode($appWindow.inputMode);
+	$: if (typeof document !== "undefined") document.documentElement.dataset.inputMode = inputMode;
 </script>
 
 <LayoutCol class="main-window" classes={{ "viewport-hole-punch": $appWindow.viewportHolePunch }}>
 	{#if !($appWindow.platform == "Mac" && $appWindow.fullscreen)}
 		<TitleBar />
 	{/if}
+	<TopToolbar />
 	<LayoutRow class="workspace" data-workspace>
 		<PanelSubdivision subdivision={$portfolio.panelLayout.root} depth={0} />
 	</LayoutRow>
 	<StatusBar />
+	{#if inputMode === "Touch" || inputMode === "Hybrid"}
+		<TouchQuickBar />
+	{/if}
 	<ContextMenu />
 	{#if $dialog.visible}
 		<Dialog />

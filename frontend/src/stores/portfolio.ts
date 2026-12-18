@@ -5,7 +5,7 @@ import type { SubscriptionsRouter } from "/src/subscriptions-router";
 import { acceptStringFromFilters, downloadFile, upload } from "/src/utility-functions/files";
 import { createLayout } from "/src/utility-functions/layout-state.svelte";
 import { deepEqual, patchLayout } from "/src/utility-functions/widgets";
-import type { EditorWrapper, DocumentInfo, LayerPanelEntry, LayerStructureEntry, Layout, WorkspacePanelLayout } from "/wrapper/pkg/graphite_wasm_wrapper";
+import type { EditorWrapper, DocumentInfo, LayerPanelEntry, LayerStructureEntry, Layout, LayoutTarget, WorkspacePanelLayout } from "/wrapper/pkg/graphite_wasm_wrapper";
 
 export type PortfolioStore = ReturnType<typeof createPortfolioStore>;
 
@@ -45,6 +45,25 @@ export const collaborationPanelLayout = persistedLayout("collaborationPanelLayou
 export const layersPanelControlBarLeftLayout = persistedLayout("layersPanelControlBarLeftLayout");
 export const layersPanelBottomBarLeftLayout = persistedLayout("layersPanelBottomBarLeftLayout");
 export const layersPanelBottomBarRightLayout = persistedLayout("layersPanelBottomBarRightLayout");
+export const iconListPanelLayout = persistedLayout("iconListPanelLayout");
+export const boxEditorPanelLayout = persistedLayout("boxEditorPanelLayout");
+export const variablesPanelLayout = persistedLayout("variablesPanelLayout");
+export const colorsPanelLayout = persistedLayout("colorsPanelLayout");
+export const svgCodePanelLayout = persistedLayout("svgCodePanelLayout");
+export const topToolbarLayout = persistedLayout("topToolbarLayout");
+
+// The cleaned SVG of the selected icon, shown by the SVG Code panel
+export const iconCode: Writable<{ name: string; svg: string; size: number }> = import.meta.hot?.data?.iconCode || writable({ name: "", svg: "", size: 0 });
+if (import.meta.hot) import.meta.hot.data.iconCode = iconCode;
+
+const ICON_SET_LAYOUTS: [LayoutTarget, Layout][] = [
+	["IconListPanel", iconListPanelLayout],
+	["BoxEditorPanel", boxEditorPanelLayout],
+	["VariablesPanel", variablesPanelLayout],
+	["ColorsPanel", colorsPanelLayout],
+	["SvgCodePanel", svgCodePanelLayout],
+	["TopToolbar", topToolbarLayout],
+];
 
 // Each panel layout is its own reactive layout, patched in place so an update only re-renders the widgets it changes.
 // Putting them at module scope (not inside the component) lets them survive a Svelte remount during a
@@ -135,6 +154,16 @@ export function createPortfolioStore(subscriptions: SubscriptionsRouter, editor:
 		patchLayout(collaborationPanelLayout, data);
 	});
 
+	ICON_SET_LAYOUTS.forEach(([target, layout]) => {
+		subscriptions.subscribeLayoutUpdate(target, (data) => {
+			patchLayout(layout, data);
+		});
+	});
+
+	subscriptions.subscribeFrontendMessage("UpdateIconCode", (data) => {
+		iconCode.set({ name: data.name, svg: data.svg, size: data.size });
+	});
+
 	subscriptions.subscribeLayoutUpdate("LayersPanelControlLeftBar", (data) => {
 		patchLayout(layersPanelControlBarLeftLayout, data);
 	});
@@ -198,6 +227,8 @@ export function destroyPortfolioStore() {
 	subscriptions.unsubscribeLayoutUpdate("DataPanelContext");
 	subscriptions.unsubscribeLayoutUpdate("DataPanelPath");
 	subscriptions.unsubscribeLayoutUpdate("CollaborationPanel");
+	ICON_SET_LAYOUTS.forEach(([target]) => subscriptions.unsubscribeLayoutUpdate(target));
+	subscriptions.unsubscribeFrontendMessage("UpdateIconCode");
 	subscriptions.unsubscribeLayoutUpdate("LayersPanelControlLeftBar");
 	subscriptions.unsubscribeLayoutUpdate("LayersPanelBottomLeftBar");
 	subscriptions.unsubscribeLayoutUpdate("LayersPanelBottomRightBar");
