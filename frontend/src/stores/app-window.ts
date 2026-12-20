@@ -12,6 +12,7 @@ type AppWindowStoreState = {
 	viewportHolePunch: boolean;
 	uiScale: number;
 	inputMode: InputMode;
+	touchKeyboard: boolean;
 };
 const initialState: AppWindowStoreState = {
 	platform: "Web",
@@ -20,6 +21,7 @@ const initialState: AppWindowStoreState = {
 	viewportHolePunch: false,
 	uiScale: 1,
 	inputMode: "Auto",
+	touchKeyboard: false,
 };
 
 let subscriptionsRouter: SubscriptionsRouter | undefined = undefined;
@@ -76,6 +78,13 @@ export function createAppWindowStore(subscriptions: SubscriptionsRouter) {
 		});
 	});
 
+	subscriptions.subscribeFrontendMessage("UpdateTouchKeyboard", (data) => {
+		update((state) => {
+			state.touchKeyboard = data.enabled;
+			return state;
+		});
+	});
+
 	return { subscribe };
 }
 
@@ -95,4 +104,5 @@ export function destroyAppWindowStore() {
 	subscriptions.unsubscribeFrontendMessage("UpdateViewportHolePunch");
 	subscriptions.unsubscribeFrontendMessage("UpdateUIScale");
 	subscriptions.unsubscribeFrontendMessage("UpdateInputMode");
+	subscriptions.unsubscribeFrontendMessage("UpdateTouchKeyboard");
 }

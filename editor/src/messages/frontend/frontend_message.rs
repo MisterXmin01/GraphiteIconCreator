@@ -218,6 +218,10 @@ pub enum FrontendMessage {
 	UpdateInputMode {
 		mode: crate::messages::preferences::InputMode,
 	},
+	/// Whether tapping a text or number field with a finger opens the on-screen keyboard
+	UpdateTouchKeyboard {
+		enabled: bool,
+	},
 	UpdateIconCode {
 		name: String,
 		svg: String,

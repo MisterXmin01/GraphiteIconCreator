@@ -57,7 +57,9 @@ pub use crate::messages::tool::tool_messages::freehand_tool::{FreehandToolMessag
 pub use crate::messages::tool::tool_messages::gradient_tool::{GradientOptionsUpdate, GradientToolMessage, GradientToolMessageDiscriminant};
 pub use crate::messages::tool::tool_messages::navigate_tool::{NavigateToolMessage, NavigateToolMessageDiscriminant};
 pub use crate::messages::tool::tool_messages::path_tool::{PathToolMessage, PathToolMessageDiscriminant};
-pub use crate::messages::tool::tool_messages::pen_tool::{PenToolMessage, PenToolMessageDiscriminant};
+pub use crate::messages::tool::tool_messages::corner_tool::{CornerToolMessage, CornerToolMessageDiscriminant};
+pub use crate::messages::tool::tool_messages::trim_tool::{TrimToolMessage, TrimToolMessageDiscriminant};
+pub use crate::messages::tool::tool_messages::pen_tool::{PenOptionsUpdate, PenToolMessage, PenToolMessageDiscriminant};
 pub use crate::messages::tool::tool_messages::select_tool::{SelectToolMessage, SelectToolMessageDiscriminant};
 pub use crate::messages::tool::tool_messages::shape_tool::{ShapeToolMessage, ShapeToolMessageDiscriminant};
 pub use crate::messages::tool::tool_messages::spline_tool::{SplineToolMessage, SplineToolMessageDiscriminant};

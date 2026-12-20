@@ -79,6 +79,8 @@ impl ToolMessageHandler {
 			ToolMessage::ActivateToolGradient => responses.add_front(ToolMessage::ActivateTool { tool_type: ToolType::Gradient }),
 
 			ToolMessage::ActivateToolPath => responses.add_front(ToolMessage::ActivateTool { tool_type: ToolType::Path }),
+			ToolMessage::ActivateToolCorner => responses.add_front(ToolMessage::ActivateTool { tool_type: ToolType::Corner }),
+			ToolMessage::ActivateToolTrim => responses.add_front(ToolMessage::ActivateTool { tool_type: ToolType::Trim }),
 			ToolMessage::ActivateToolPen => responses.add_front(ToolMessage::ActivateTool { tool_type: ToolType::Pen }),
 			ToolMessage::ActivateToolFreehand => responses.add_front(ToolMessage::ActivateTool { tool_type: ToolType::Freehand }),
 			ToolMessage::ActivateToolSpline => responses.add_front(ToolMessage::ActivateTool { tool_type: ToolType::Spline }),
@@ -485,6 +487,8 @@ impl MessageHandler<ToolMessage, ToolMessageContext<'_>> for ToolMessageHandler 
 			ActivateToolGradient,
 
 			ActivateToolPath,
+			ActivateToolCorner,
+			ActivateToolTrim,
 			ActivateToolPen,
 			ActivateToolFreehand,
 			ActivateToolSpline,

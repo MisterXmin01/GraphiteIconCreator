@@ -170,7 +170,7 @@ struct Gesture {
 #[derive(Debug, Default)]
 pub struct SnapSession {
 	/// The document the scene mirrors, and the generation of its metadata that the scene was mirrored at.
-	mirrored: Option<(DocumentId, u64)>,
+	mirrored: Option<(DocumentId, u64, u64)>,
 	scene: Scene,
 	gesture: Option<Gesture>,
 	/// The targets woken by resting the pointer on them, from the one woken longest ago to the latest.
@@ -706,7 +706,7 @@ impl SnapSession {
 
 	/// Starts afresh on a document other than the one the scene mirrors.
 	fn follow_document(&mut self, document_id: DocumentId) {
-		let same_document = self.mirrored.is_some_and(|(mirrored_id, _)| mirrored_id == document_id);
+		let same_document = self.mirrored.is_some_and(|(mirrored_id, _, _)| mirrored_id == document_id);
 		if !same_document {
 			*self = Self::default();
 		}
@@ -716,7 +716,7 @@ impl SnapSession {
 	fn bring_up_to_date(&mut self, document: &DocumentMessageHandler, document_id: DocumentId) {
 		self.follow_document(document_id);
 
-		let now = (document_id, document.metadata().generation);
+		let now = (document_id, document.metadata().generation, scene_mirror::guides_fingerprint(document));
 		let scene_is_held = self.gesture.as_ref().is_some_and(|gesture| !gesture.follows_edits);
 		if scene_is_held || self.mirrored == Some(now) {
 			return;

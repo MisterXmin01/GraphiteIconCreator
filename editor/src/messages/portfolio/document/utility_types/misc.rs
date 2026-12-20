@@ -424,6 +424,7 @@ pub const SNAPPING_OPTION_GROUPS: [(&str, &[SnappingOptionRow]); 5] = [
 #[serde(default)]
 pub struct PTZ {
 	/// Offset distance.
+	#[serde(deserialize_with = "deserialize_sane_pan")]
 	pub pan: DVec2,
 	/// Angle in radians.
 	tilt: f64,
@@ -435,6 +436,12 @@ pub struct PTZ {
 }
 
 /// A zoom outside the allowed range, like a non-finite one loaded as 0, would leave the view unusable.
+/// A pan thrown absurdly far (by an older zoom to fit while the viewport had collapsed) would open the document showing nothing, so it starts at the origin instead.
+fn deserialize_sane_pan<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<DVec2, D::Error> {
+	let pan = <DVec2 as serde::Deserialize>::deserialize(deserializer)?;
+	Ok(if pan.is_finite() && pan.abs().max_element() < 1e8 { pan } else { DVec2::ZERO })
+}
+
 fn deserialize_clamped_zoom<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
 	let zoom = <f64 as serde::Deserialize>::deserialize(deserializer)?;
 	Ok(zoom.clamp(crate::consts::VIEWPORT_ZOOM_SCALE_MIN, crate::consts::VIEWPORT_ZOOM_SCALE_MAX))

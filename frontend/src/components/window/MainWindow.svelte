@@ -6,11 +6,11 @@
 	import LayoutCol from "/src/components/layout/LayoutCol.svelte";
 	import LayoutRow from "/src/components/layout/LayoutRow.svelte";
 	import TextLabel from "/src/components/widgets/labels/TextLabel.svelte";
+	import OnScreenKeyboard from "/src/components/window/OnScreenKeyboard.svelte";
 	import PanelSubdivision from "/src/components/window/PanelSubdivision.svelte";
 	import StatusBar from "/src/components/window/StatusBar.svelte";
 	import TitleBar from "/src/components/window/TitleBar.svelte";
 	import TopToolbar from "/src/components/window/TopToolbar.svelte";
-	import TouchQuickBar from "/src/components/window/TouchQuickBar.svelte";
 	import { effectiveInputMode } from "/src/stores/app-window";
 	import type { AppWindowStore } from "/src/stores/app-window";
 	import type { DialogStore } from "/src/stores/dialog";
@@ -35,8 +35,8 @@
 		<PanelSubdivision subdivision={$portfolio.panelLayout.root} depth={0} />
 	</LayoutRow>
 	<StatusBar />
-	{#if inputMode === "Touch" || inputMode === "Hybrid"}
-		<TouchQuickBar />
+	{#if $appWindow.touchKeyboard}
+		<OnScreenKeyboard />
 	{/if}
 	<ContextMenu />
 	{#if $dialog.visible}

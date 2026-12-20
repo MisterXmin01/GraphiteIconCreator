@@ -85,6 +85,10 @@ pub struct NodeRuntime {
 	overlays_stale: bool,
 	overlays_canvas: VelloCanvas,
 	overlays_texture: Option<Texture>,
+	/// The document-to-viewport transform the latest overlays were drawn for
+	overlays_transform: glam::DAffine2,
+	/// The document-to-viewport transform and pixel scale the latest artwork was rendered at
+	artwork_transform: Option<(glam::DAffine2, f64)>,
 	overlays_redrawn: bool,
 
 	graph_ui_scene: GraphUiScene,
@@ -124,7 +128,8 @@ pub enum GraphRuntimeRequest {
 		layers_panel: HashSet<NodeId>,
 		document_id: DocumentId,
 	},
-	RenderOverlays(OverlayContext),
+	/// The overlays, with the document-to-viewport transform they were drawn for
+	RenderOverlays(OverlayContext, glam::DAffine2),
 	Observe {
 		key: ObservationKey,
 		observation: Option<Observation>,
@@ -228,6 +233,8 @@ impl NodeRuntime {
 			overlays_stale: false,
 			overlays_canvas: VelloCanvas::default(),
 			overlays_texture: None,
+			overlays_transform: glam::DAffine2::IDENTITY,
+			artwork_transform: None,
 			overlays_redrawn: false,
 
 			graph_ui_scene: GraphUiScene::default(),
@@ -285,8 +292,9 @@ impl NodeRuntime {
 					self.observer.set(key, observation);
 					self.observations_changed = true;
 				}
-				GraphRuntimeRequest::RenderOverlays(context) => {
+				GraphRuntimeRequest::RenderOverlays(context, transform) => {
 					self.overlays = Some(context);
+					self.overlays_transform = transform;
 					self.overlays_stale = true;
 				}
 				GraphRuntimeRequest::GraphUi(delta) => self.graph_ui_scene.apply(delta),
@@ -393,6 +401,7 @@ impl NodeRuntime {
 			};
 			if content.is_some() {
 				self.viewport_artwork = content;
+				self.artwork_transform = Some((request.render_config.viewport.transform, request.render_config.scale));
 				let path_contents = path_contents(&observations);
 				self.rendered_layers = RenderedLayers::new(metadata, &path_contents, self.executor.document(&self.viewport));
 			}
@@ -504,7 +513,19 @@ impl NodeRuntime {
 					scene.draw_texture(layer.clone(), ImageSampler::new(), kurbo::Affine::IDENTITY);
 				}
 				if let Some(overlays) = overlays {
-					let overlays_to_frame = kurbo::Affine::scale_non_uniform(width as f64 / overlays.width() as f64, height as f64 / overlays.height() as f64);
+					let mut overlays_to_frame = kurbo::Affine::scale_non_uniform(width as f64 / overlays.width() as f64, height as f64 / overlays.height() as f64);
+					// Overlays drawn for a view the artwork hasn't caught up with yet (or has moved on from) while panning or zooming
+					// are moved onto the artwork's view, so they stay on the shapes they mark instead of trailing or leading them
+					if artwork.is_some()
+						&& graph_ui.is_none()
+						&& let Some((artwork_transform, scale)) = self.artwork_transform
+						&& self.overlays_transform.matrix2.determinant().is_normal()
+						&& !artwork_transform.abs_diff_eq(self.overlays_transform, 1e-9)
+					{
+						let pixels = glam::DAffine2::from_scale(glam::DVec2::splat(scale));
+						let correction = pixels * artwork_transform * self.overlays_transform.inverse() * pixels.inverse();
+						overlays_to_frame = kurbo::Affine::new(correction.to_cols_array()) * overlays_to_frame;
+					}
 					scene.draw_texture(overlays.clone(), ImageSampler::new(), overlays_to_frame);
 				}
 

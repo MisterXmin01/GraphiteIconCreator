@@ -307,6 +307,11 @@ impl ClickTarget {
 	}
 
 	/// The target's shape in its own space, copying and transforming a path target's geometry.
+	/// The width of the stroke around the shape, which widens the area it covers
+	pub fn stroke_width(&self) -> f64 {
+		self.stroke_width
+	}
+
 	pub fn target_type(&self) -> ClickTargetType {
 		match &self.shape {
 			TargetShape::Path { geometry, transform } => ClickTargetType::Path(Affine::new(transform.to_cols_array()) * geometry.path()),

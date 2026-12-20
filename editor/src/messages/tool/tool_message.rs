@@ -28,6 +28,10 @@ pub enum ToolMessage {
 	#[child]
 	Path(PathToolMessage),
 	#[child]
+	Corner(CornerToolMessage),
+	#[child]
+	Trim(TrimToolMessage),
+	#[child]
 	Pen(PenToolMessage),
 	#[child]
 	Freehand(FreehandToolMessage),
@@ -62,6 +66,8 @@ pub enum ToolMessage {
 	ActivateToolGradient,
 	// Vector tools
 	ActivateToolPath,
+	ActivateToolCorner,
+	ActivateToolTrim,
 	ActivateToolPen,
 	ActivateToolFreehand,
 	ActivateToolSpline,

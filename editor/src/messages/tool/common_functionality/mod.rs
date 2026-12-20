@@ -1,12 +1,14 @@
 pub mod auto_panning;
 pub mod color_selector;
 pub mod compass_rose;
+pub mod corner_radius_handles;
 pub mod edit_target;
 pub mod gizmos;
 pub mod graph_modification_utils;
 pub mod layer_origin_cross;
 pub mod measure;
 pub mod path_flows;
+pub mod path_geometry;
 pub mod pivot;
 pub mod resize;
 pub mod shape_editor;

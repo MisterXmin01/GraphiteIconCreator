@@ -2,7 +2,7 @@ use crate::application::Environment;
 use crate::consts::{DOUBLE_TAP_MILLISECONDS, KEY_EVENT_TIMESTAMP_UNCERTAINTY_MILLISECONDS};
 use crate::messages::input_mapper::utility_types::keyboard::{Key, KeyStates, ModifierKeys};
 use crate::messages::input_mapper::utility_types::misc::FrameTimeInfo;
-use crate::messages::input_mapper::utility_types::pointer::{MouseButton, MouseKeys, PointerState};
+use crate::messages::input_mapper::utility_types::pointer::{EditorPointerState, EditorPosition, MouseButton, MouseKeys, PointerState};
 use crate::messages::prelude::*;
 use std::time::Duration;
 
@@ -136,6 +136,16 @@ impl<'a> MessageHandler<InputPreprocessorMessage, InputPreprocessorMessageContex
 				self.mouse.position = pointer_state.position;
 
 				self.translate_mouse_event(pointer_state, true, responses);
+			}
+			InputPreprocessorMessage::TouchGesture { center, pan, zoom_ratio } => {
+				let at = |position: EditorPosition| EditorPointerState { editor_position: position, ..Default::default() }.to_pointer_state(viewport).position;
+				let from = at(center);
+				let moved_to = at((center.x + pan.0, center.y + pan.1).into());
+				responses.add(NavigationMessage::TouchGesture {
+					pan: moved_to - from,
+					zoom_ratio,
+					center: moved_to,
+				});
 			}
 			InputPreprocessorMessage::PointerMove { editor_mouse_state, modifier_keys } => {
 				self.update_states_of_modifier_keys_from_pointer(editor_mouse_state.time, modifier_keys, environment, responses);

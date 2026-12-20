@@ -33,6 +33,9 @@ pub enum PreferencesMessage {
 	InputMode {
 		mode: InputMode,
 	},
+	TouchKeyboard {
+		enabled: bool,
+	},
 	DisableUIAcceleration {
 		disable_ui_acceleration: bool,
 	},

@@ -14,6 +14,7 @@ pub(super) fn intercept_frontend_message(dispatcher: &mut DesktopWrapperMessageD
 			let title = match action {
 				IngestAction::Open => "Open Document",
 				IngestAction::Import => "Import File",
+				IngestAction::Reference => "Import Reference Image",
 				_ => "Select File",
 			};
 			dispatcher.respond(DesktopFrontendMessage::OpenFileDialog {

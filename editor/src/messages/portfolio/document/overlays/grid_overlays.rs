@@ -237,6 +237,25 @@ pub fn keyline_overlay(document: &DocumentMessageHandler, overlay_context: &mut 
 	}
 }
 
+/// The color of the icon guide geometry, a soft cyan apart from the keylines and the grid
+const GUIDE_COLOR: &str = "#4fc3e8a0";
+
+/// Draws each icon's guide geometry as hairlines, one pixel wide at any zoom, over the artwork or behind it
+pub fn guide_overlay(document: &DocumentMessageHandler, overlay_context: &mut OverlayContext) {
+	let paths: Vec<_> = crate::messages::portfolio::icon_set::guide_shapes_in_document(document)
+		.into_iter()
+		.filter_map(|(origin, shape)| shape.outline(origin))
+		.collect();
+	if paths.is_empty() {
+		return;
+	}
+	let behind = (!document.icon_set.guides.in_front).then(|| {
+		let metadata = document.metadata();
+		metadata.all_layers().filter(|&layer| !document.network_interface.is_artboard(&layer.to_node(), &[])).collect()
+	});
+	overlay_context.hairlines(paths, document.metadata().document_to_viewport, GUIDE_COLOR, behind);
+}
+
 /// Outlines the bright and dark theme blocks of the icon set's layout.
 pub fn theme_block_overlay(document: &DocumentMessageHandler, overlay_context: &mut OverlayContext) {
 	let to_viewport = document.metadata().document_to_viewport;

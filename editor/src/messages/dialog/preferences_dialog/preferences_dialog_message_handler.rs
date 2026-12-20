@@ -235,7 +235,7 @@ impl PreferencesDialogMessageHandler {
 				\n\
 				**Auto** picks Touchscreen on touch devices and Compact otherwise.\n\
 				**Keyboard & Touchpad (Compact)** keeps the dense layout.\n\
-				**Touchscreen (Spacious)** enlarges targets to 44–48 px and adds a floating quick bar, long-press menus and on-screen Shift, Ctrl and Alt keys.\n\
+				**Touchscreen (Spacious)** enlarges targets to 44–48 px for fingers. Undo and Redo are in the toolbar, and a long press acts as a right-click.\n\
 				**Hybrid** keeps the compact layout with the touch aids available.\n\
 				\n\
 				*Default: Auto.*
@@ -262,7 +262,31 @@ impl PreferencesDialogMessageHandler {
 					.widget_instance(),
 			];
 
-			rows.extend_from_slice(&[header, scale_label, scale, input_mode_label, input_mode]);
+			let touch_keyboard_description = "
+				Opens a keyboard on the screen when a text or number field is tapped with a finger, so the app can be used by touch alone. \
+				Number fields get a number pad that also types math, like 24/2.\n\
+				\n\
+				*Default: Off.*
+				"
+			.trim();
+			let touch_keyboard_id = CheckboxId::new();
+			let touch_keyboard = vec![
+				Separator::new(SeparatorStyle::Unrelated).widget_instance(),
+				Separator::new(SeparatorStyle::Unrelated).widget_instance(),
+				CheckboxInput::new(preferences.touch_keyboard)
+					.tooltip_label("On-Screen Keyboard")
+					.tooltip_description(touch_keyboard_description)
+					.on_update(|input: &CheckboxInput| PreferencesMessage::TouchKeyboard { enabled: input.checked }.into())
+					.for_label(touch_keyboard_id)
+					.widget_instance(),
+				TextLabel::new("On-Screen Keyboard for Touch")
+					.tooltip_label("On-Screen Keyboard")
+					.tooltip_description(touch_keyboard_description)
+					.for_checkbox(touch_keyboard_id)
+					.widget_instance(),
+			];
+
+			rows.extend_from_slice(&[header, scale_label, scale, input_mode_label, input_mode, touch_keyboard]);
 		}
 
 		// ============

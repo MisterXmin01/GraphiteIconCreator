@@ -1041,7 +1041,11 @@ impl MessageHandler<PortfolioMessage, PortfolioMessageContext<'_>> for Portfolio
 				}
 			}
 			PortfolioMessage::RenderOverlays { context } => {
-				self.executor.submit_overlays(context);
+				let document_to_viewport = self
+					.active_document_id
+					.and_then(|id| self.documents.get(&id))
+					.map_or(glam::DAffine2::IDENTITY, |document| document.metadata().document_to_viewport);
+				self.executor.submit_overlays(context, document_to_viewport);
 
 				#[cfg(not(target_family = "wasm"))]
 				responses.add(FrontendMessage::WakeNodeRuntime);

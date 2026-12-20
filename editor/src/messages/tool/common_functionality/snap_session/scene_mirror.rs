@@ -29,6 +29,16 @@ pub fn mirror(scene: &mut Scene, document: &DocumentMessageHandler) -> HashSet<L
 		}
 	}
 
+	// The icon set's guide shapes, which are snapped to like artwork though they're no layers
+	for (index, guide) in guide_layers(document).into_iter().enumerate() {
+		let id = LayerId(GUIDE_LAYER_IDS + index as u64);
+		present.insert(id);
+		if scene.layer(id).is_none_or(|stored| !unchanged(stored, &guide)) {
+			scene.set_layer(id, guide);
+			changed.insert(id);
+		}
+	}
+
 	let gone: Vec<LayerId> = scene.layers().map(|(id, _)| id).filter(|id| !present.contains(id)).collect();
 	for id in gone {
 		scene.remove_layer(id);
@@ -175,6 +185,65 @@ fn mirror_layer(document: &DocumentMessageHandler, layer: LayerNodeIdentifier) -
 		anchors,
 		curves,
 	})
+}
+
+/// Where the snapping scene numbers the guide shapes, far from any node ID
+const GUIDE_LAYER_IDS: u64 = u64::MAX - (1 << 20);
+
+/// A fingerprint of the guide shapes, which change without the document rendering again
+pub fn guides_fingerprint(document: &DocumentMessageHandler) -> u64 {
+	use std::hash::{Hash, Hasher};
+	let mut hasher = std::collections::hash_map::DefaultHasher::new();
+	let guides = &document.icon_set.guides;
+	guides.snap.hash(&mut hasher);
+	for (origin, shape) in crate::messages::portfolio::icon_set::guide_shapes_in_document(document) {
+		[origin.x, origin.y, shape.x, shape.y, shape.width, shape.height].map(f64::to_bits).hash(&mut hasher);
+		(shape.kind as u8).hash(&mut hasher);
+		shape.path.hash(&mut hasher);
+	}
+	hasher.finish()
+}
+
+/// The icon set's guide circles and rectangles, as artwork to snap to
+fn guide_layers(document: &DocumentMessageHandler) -> Vec<SceneLayer> {
+	if !document.icon_set.guides.snap {
+		return Vec::new();
+	}
+	crate::messages::portfolio::icon_set::guide_shapes_in_document(document)
+		.into_iter()
+		.filter_map(|(origin, shape)| {
+			let path = shape.outline(origin)?;
+			let center = origin + DVec2::new(shape.x, shape.y);
+			let half = DVec2::new(shape.width, shape.height).abs() / 2.;
+			let curves = path
+				.segments()
+				.map(|segment| SceneCurve {
+					curve: Curve::new(segment),
+					ends: [None, None],
+					role: GeometryRole::Output,
+				})
+				.collect();
+			let mut anchors: Vec<SceneAnchor> = anchor_positions(&path)
+				.map(|position| SceneAnchor {
+					position,
+					id: None,
+					role: GeometryRole::Output,
+				})
+				.collect();
+			anchors.push(SceneAnchor {
+				position: center,
+				id: None,
+				role: GeometryRole::Output,
+			});
+			Some(SceneLayer {
+				parent: None,
+				kind: LayerKind::Artwork,
+				quad: Some(Quad::from_box([center - half, center + half]).0),
+				anchors,
+				curves,
+			})
+		})
+		.collect()
 }
 
 /// The positions a path passes through at the ends of its segments.

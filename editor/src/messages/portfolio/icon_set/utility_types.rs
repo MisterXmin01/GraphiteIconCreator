@@ -48,9 +48,39 @@ pub struct IconSetConfig {
 	/// Layers shared by every icon.
 	pub global_layers: Vec<GlobalLayer>,
 	pub keylines: KeylineSettings,
+	/// Circles and rectangles drawn as hairlines in every icon, to snap to
+	pub guides: GuideSettings,
 	pub export: IconExportOptions,
 	/// The grid preset applied to icons, in subdivisions per icon edge (e.g. 24 for a 24-unit grid).
 	pub grid_units: u32,
+	/// Named groups of icons, shown together in the Icon List, laid out together, and exported into their own folder.
+	pub folders: Vec<IconFolder>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct IconFolder {
+	pub name: String,
+	/// Base icons in this folder, by artboard node ID, in order. An icon is in at most one folder.
+	pub icons: Vec<u64>,
+	pub collapsed: bool,
+}
+
+impl IconSetConfig {
+	/// The index of the folder holding this base icon.
+	pub fn folder_of(&self, base: u64) -> Option<usize> {
+		self.folders.iter().position(|folder| folder.icons.contains(&base))
+	}
+
+	/// Moves base icons into a folder (or out of every folder for `None`).
+	pub fn move_to_folder(&mut self, bases: &[u64], folder: Option<usize>) {
+		for existing in &mut self.folders {
+			existing.icons.retain(|icon| !bases.contains(icon));
+		}
+		if let Some(folder) = folder.and_then(|index| self.folders.get_mut(index)) {
+			folder.icons.extend_from_slice(bases);
+		}
+	}
 }
 
 impl Default for IconSetConfig {
@@ -78,8 +108,10 @@ impl Default for IconSetConfig {
 			],
 			global_layers: Vec::new(),
 			keylines: KeylineSettings::default(),
+			guides: GuideSettings::default(),
 			export: IconExportOptions::default(),
 			grid_units: 24,
+			folders: Vec::new(),
 		}
 	}
 }
@@ -195,11 +227,22 @@ pub struct GlobalVariable {
 pub struct PaletteColor {
 	pub name: String,
 	pub color: String,
+	/// Layers (by node ID) whose fill was picked as this color, and follows it
+	#[serde(default)]
+	pub fills: Vec<u64>,
+	/// Layers (by node ID) whose stroke was picked as this color, and follows it
+	#[serde(default)]
+	pub strokes: Vec<u64>,
 }
 
 impl PaletteColor {
 	pub fn new(name: &str, color: &str) -> Self {
-		Self { name: name.into(), color: color.into() }
+		Self {
+			name: name.into(),
+			color: color.into(),
+			fills: Vec::new(),
+			strokes: Vec::new(),
+		}
 	}
 }
 
@@ -235,6 +278,160 @@ impl Default for KeylineSettings {
 			wide_rectangle: true,
 			diagonals: true,
 			padding: 2. / 24.,
+		}
+	}
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum GuideKind {
+	#[default]
+	Circle,
+	Rectangle,
+	/// Any outline, loaded from an SVG file
+	Path,
+}
+
+/// A guide circle (or ellipse), rectangle or loaded outline, by its center and size, in pixels from the icon's top-left corner
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct GuideShape {
+	pub kind: GuideKind,
+	pub x: f64,
+	pub y: f64,
+	pub width: f64,
+	pub height: f64,
+	/// A loaded outline's SVG path data, fitted into a box from 0 to 1 that's stretched over the shape's size
+	#[serde(skip_serializing_if = "String::is_empty")]
+	pub path: String,
+}
+
+impl Default for GuideShape {
+	fn default() -> Self {
+		Self {
+			kind: GuideKind::Circle,
+			x: 12.,
+			y: 12.,
+			width: 20.,
+			height: 20.,
+			path: String::new(),
+		}
+	}
+}
+
+impl GuideShape {
+	/// The shape's outline in document space, for an icon whose top-left corner is at `origin`
+	pub fn outline(&self, origin: DVec2) -> Option<kurbo::BezPath> {
+		use kurbo::Shape;
+		let center = origin + DVec2::new(self.x, self.y);
+		let half = DVec2::new(self.width, self.height).abs() / 2.;
+		if !(center.is_finite() && half.is_finite()) || half.max_element() <= 0. {
+			return None;
+		}
+		let (min, max) = (center - half, center + half);
+		match self.kind {
+			GuideKind::Circle if half.min_element() > 0. => Some(kurbo::Ellipse::new((center.x, center.y), (half.x, half.y), 0.).to_path(1e-3)),
+			GuideKind::Rectangle if half.min_element() > 0. => Some(kurbo::Rect::new(min.x, min.y, max.x, max.y).to_path(1e-3)),
+			GuideKind::Path => {
+				let mut path = kurbo::BezPath::from_svg(&self.path).ok()?;
+				path.apply_affine(kurbo::Affine::new([max.x - min.x, 0., 0., max.y - min.y, min.x, min.y]));
+				Some(path)
+			}
+			_ => None,
+		}
+	}
+
+	/// A guide following an outline, which is fitted into the unit box it's stored in and placed where it lies
+	pub fn from_outline(outline: &kurbo::BezPath) -> Option<Self> {
+		use kurbo::Shape;
+		let bounds = outline.bounding_box();
+		if !(bounds.width().is_finite() && bounds.height().is_finite()) || bounds.width().max(bounds.height()) <= 0. {
+			return None;
+		}
+		let (width, height) = (bounds.width().max(1e-9), bounds.height().max(1e-9));
+		let mut unit = outline.clone();
+		unit.apply_affine(kurbo::Affine::new([1. / width, 0., 0., 1. / height, -bounds.x0 / width, -bounds.y0 / height]));
+		// Written with rounded numbers to keep the stored text short, far finer than any guide is looked at
+		let number = |value: f64| format!("{}", (value * 1e5).round() / 1e5);
+		let point = |point: kurbo::Point| format!("{} {}", number(point.x), number(point.y));
+		let path = unit
+			.elements()
+			.iter()
+			.map(|element| match *element {
+				kurbo::PathEl::MoveTo(p) => format!("M{}", point(p)),
+				kurbo::PathEl::LineTo(p) => format!("L{}", point(p)),
+				kurbo::PathEl::QuadTo(p1, p2) => format!("Q{} {}", point(p1), point(p2)),
+				kurbo::PathEl::CurveTo(p1, p2, p3) => format!("C{} {} {}", point(p1), point(p2), point(p3)),
+				kurbo::PathEl::ClosePath => "Z".to_string(),
+			})
+			.collect::<Vec<_>>()
+			.join(" ");
+		Some(Self {
+			kind: GuideKind::Path,
+			x: bounds.center().x,
+			y: bounds.center().y,
+			width: bounds.width(),
+			height: bounds.height(),
+			path,
+		})
+	}
+
+	pub fn scaled(self, factor: f64) -> Self {
+		Self {
+			x: self.x * factor,
+			y: self.y * factor,
+			width: self.width * factor,
+			height: self.height * factor,
+			..self
+		}
+	}
+}
+
+/// The guides of one icon size, which it draws instead of the shared ones
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SizeGuides {
+	pub size: f64,
+	pub shapes: Vec<GuideShape>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct GuideSettings {
+	pub visible: bool,
+	pub snap: bool,
+	/// Drawn over the artwork, or else behind it (hidden wherever a shape covers it)
+	pub in_front: bool,
+	/// Drawn at the base icon size and scaled to every other size that has no guides of its own
+	pub shared: Vec<GuideShape>,
+	pub sizes: Vec<SizeGuides>,
+}
+
+impl Default for GuideSettings {
+	fn default() -> Self {
+		Self {
+			visible: true,
+			snap: true,
+			in_front: false,
+			shared: Vec::new(),
+			sizes: Vec::new(),
+		}
+	}
+}
+
+impl GuideSettings {
+	/// The guides a given size has of its own
+	pub fn own(&self, size: f64) -> Option<&SizeGuides> {
+		self.sizes.iter().find(|guides| (guides.size - size).abs() < 0.01)
+	}
+
+	/// The guides an icon of this size shows, in its own pixels: its own set, or else the shared set scaled from the base size
+	pub fn shapes_for(&self, size: f64, base_size: f64) -> Vec<GuideShape> {
+		match self.own(size) {
+			Some(own) => own.shapes.clone(),
+			None => {
+				let factor = if base_size > 0. { size / base_size } else { 1. };
+				self.shared.iter().map(|shape| shape.clone().scaled(factor)).collect()
+			}
 		}
 	}
 }
@@ -346,7 +543,7 @@ pub fn color_to_hex(color: Color) -> String {
 	SRGBA8::from(color).to_css_hex()
 }
 
-fn same_color(a: Color, b: Color) -> bool {
+pub fn same_color(a: Color, b: Color) -> bool {
 	let (a, b) = (SRGBA8::from(a), SRGBA8::from(b));
 	a.red.abs_diff(b.red) <= 2 && a.green.abs_diff(b.green) <= 2 && a.blue.abs_diff(b.blue) <= 2 && a.alpha.abs_diff(b.alpha) <= 2
 }
@@ -543,6 +740,8 @@ pub struct IconSheet {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SheetIcon {
 	pub name: String,
+	/// The path before the name in a label like `command/Add.svg`, which becomes the icon's folder
+	pub folder: Option<String>,
 	/// The sheet's namespace declarations, its definitions (gradients, swatches) and the icon's group moved to the origin
 	namespaces: String,
 	content: String,
@@ -712,6 +911,7 @@ pub fn split_icon_sheet(svg: &str) -> Option<IconSheet> {
 			}
 			SheetIcon {
 				name,
+				folder: candidate.name.rsplit_once('/').map(|(folder, _)| folder.to_string()),
 				namespaces: namespaces.clone(),
 				content: candidate.content,
 			}
@@ -1045,6 +1245,7 @@ mod tests {
 		assert_eq!(split.cell, 24.);
 		let names: Vec<&str> = split.icons.iter().map(|icon| icon.name.as_str()).collect();
 		assert_eq!(names, ["command-Add", "Run", "tree-Add"]);
+		assert_eq!(split.icons[1].folder.as_deref(), Some("command"));
 
 		let icon = split.icons[0].svg(split.cell, 64.);
 		assert!(icon.contains(r#"viewBox="0 0 24 24""#) && icon.contains(r#"width="64""#));

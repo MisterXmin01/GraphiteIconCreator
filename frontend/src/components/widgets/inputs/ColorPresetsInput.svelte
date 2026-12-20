@@ -4,7 +4,7 @@
 	import IconButton from "/src/components/widgets/buttons/IconButton.svelte";
 	import Separator from "/src/components/widgets/labels/Separator.svelte";
 	import { createSRgba8 } from "/src/utility-functions/colors";
-	import type { SRGBA8 } from "/wrapper/pkg/graphite_wasm_wrapper";
+	import type { ColorSwatch, SRGBA8 } from "/wrapper/pkg/graphite_wasm_wrapper";
 
 	type PresetColor = "Black" | "White" | "Red" | "Yellow" | "Green" | "Cyan" | "Blue" | "Magenta";
 
@@ -30,10 +30,18 @@
 	const dispatch = createEventDispatcher<{
 		preset: SRGBA8 | "None";
 		eyedropperColorCode: string;
+		swatch: ColorSwatch;
 	}>();
 
 	export let disabled = false;
 	export let showNoneOption = false;
+	// The document's palette and color variables
+	export let swatches: ColorSwatch[] = [];
+
+	function pickSwatch(swatch: ColorSwatch) {
+		if (disabled) return;
+		dispatch("swatch", swatch);
+	}
 
 	function pickPreset(preset: PresetColor | "None") {
 		if (disabled) return;
@@ -60,34 +68,120 @@
 	}
 </script>
 
-<LayoutRow class="color-presets-input" classes={{ disabled }}>
-	{#if showNoneOption}
-		<button class="preset-color none" {disabled} on:click={() => pickPreset("None")} data-tooltip-label="Set to No Color" data-tooltip-description={disabled ? "Disabled (read-only)." : ""}
+<div class="color-presets-stack">
+	{#if swatches.length > 0}
+		<div class="document-swatches" class:disabled>
+			{#each ["Palette", "Variable"] as group}
+				{#if swatches.some((swatch) => swatch.group === group)}
+					<span class="swatch-group-label">{group === "Palette" ? "Palette" : "Variables"}</span>
+					<div class="swatch-row">
+						{#each swatches.filter((swatch) => swatch.group === group) as swatch}
+							<button
+								class="document-swatch"
+								{disabled}
+								style:--swatch-color={swatch.color}
+								on:click={() => pickSwatch(swatch)}
+								data-tooltip-label={`Set to ${swatch.name}`}
+								data-tooltip-description={`Global ${group === "Palette" ? "palette color" : "color variable"} ${swatch.color}. Shapes given it stay linked and change with it.`}
+							></button>
+						{/each}
+					</div>
+				{/if}
+			{/each}
+		</div>
+	{/if}
+	<LayoutRow class="color-presets-input" classes={{ disabled }}>
+		{#if showNoneOption}
+			<button class="preset-color none" {disabled} on:click={() => pickPreset("None")} data-tooltip-label="Set to No Color" data-tooltip-description={disabled ? "Disabled (read-only)." : ""}
+			></button>
+			<Separator style="Related" />
+		{/if}
+		<button class="preset-color black" {disabled} on:click={() => pickPreset("Black")} data-tooltip-label="Set to Black" data-tooltip-description={disabled ? "Disabled (read-only)." : ""}
 		></button>
 		<Separator style="Related" />
-	{/if}
-	<button class="preset-color black" {disabled} on:click={() => pickPreset("Black")} data-tooltip-label="Set to Black" data-tooltip-description={disabled ? "Disabled (read-only)." : ""}></button>
-	<Separator style="Related" />
-	<button class="preset-color white" {disabled} on:click={() => pickPreset("White")} data-tooltip-label="Set to White" data-tooltip-description={disabled ? "Disabled (read-only)." : ""}></button>
-	<Separator style="Related" />
-	<button class="preset-color pure" {disabled}>
-		{#each PURE_COLORS_GRAYABLE as [preset, color, gray]}
-			<div
-				on:click={() => pickPreset(preset)}
-				style:--pure-color={color}
-				style:--pure-color-gray={gray}
-				data-tooltip-label={`Set to ${preset}`}
-				data-tooltip-description={disabled ? "Disabled (read-only)." : ""}
-			></div>
-		{/each}
-	</button>
-	{#if eyedropperSupported()}
+		<button class="preset-color white" {disabled} on:click={() => pickPreset("White")} data-tooltip-label="Set to White" data-tooltip-description={disabled ? "Disabled (read-only)." : ""}
+		></button>
 		<Separator style="Related" />
-		<IconButton icon="Eyedropper" size={24} {disabled} action={activateEyedropperSample} tooltipLabel="Eyedropper" tooltipDescription="Sample a pixel color from the document." />
-	{/if}
-</LayoutRow>
+		<button class="preset-color pure" {disabled}>
+			{#each PURE_COLORS_GRAYABLE as [preset, color, gray]}
+				<div
+					on:click={() => pickPreset(preset)}
+					style:--pure-color={color}
+					style:--pure-color-gray={gray}
+					data-tooltip-label={`Set to ${preset}`}
+					data-tooltip-description={disabled ? "Disabled (read-only)." : ""}
+				></div>
+			{/each}
+		</button>
+		{#if eyedropperSupported()}
+			<Separator style="Related" />
+			<IconButton icon="Eyedropper" size={24} {disabled} action={activateEyedropperSample} tooltipLabel="Eyedropper" tooltipDescription="Sample a pixel color from the document." />
+		{/if}
+	</LayoutRow>
+</div>
 
 <style lang="scss">
+	.color-presets-stack {
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 100%;
+		min-width: 0;
+	}
+
+	.document-swatches {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		margin-bottom: 8px;
+
+		.swatch-group-label {
+			font-size: 11px;
+			line-height: 16px;
+			color: var(--color-8-uppergray);
+		}
+
+		.swatch-row {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 4px;
+			margin-bottom: 4px;
+		}
+
+		.document-swatch {
+			width: 20px;
+			height: 20px;
+			margin: 0;
+			padding: 0;
+			border: none;
+			border-radius: 2px;
+			background: var(--swatch-color);
+			box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+			cursor: pointer;
+			position: relative;
+
+			// The mark of a global color, as in other drawing programs: a small white corner triangle
+			&::after {
+				content: "";
+				position: absolute;
+				right: 0;
+				bottom: 0;
+				border-style: solid;
+				border-width: 0 0 7px 7px;
+				border-color: transparent transparent #fff transparent;
+				filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.6));
+			}
+
+			&:hover {
+				box-shadow: inset 0 0 0 2px var(--color-e-nearwhite);
+			}
+		}
+
+		&.disabled .document-swatch {
+			opacity: 0.5;
+			cursor: default;
+		}
+	}
+
 	.color-presets-input {
 		flex: 0 0 auto;
 		width: 100%;

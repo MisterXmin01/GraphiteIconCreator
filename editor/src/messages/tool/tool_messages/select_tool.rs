@@ -147,6 +147,11 @@ pub enum SelectToolMessage {
 		offset: Option<DVec2>,
 		flush: bool,
 	},
+	/// Waits for a click on the canvas (snapped), then lines up the selected layers' edges or centers with that point.
+	AlignToPoint {
+		axis: AlignAxis,
+		aggregate: AlignAggregate,
+	},
 }
 
 impl ToolMetadata for SelectTool {
@@ -236,17 +241,17 @@ impl SelectTool {
 					(AlignAxis::Y, AlignAggregate::Max) => ("AlignBottom", "Align Bottom"),
 				};
 				let description = match (axis, aggregate) {
-					(AlignAxis::X, AlignAggregate::Min) => "Moves the selected layers so their left edges line up with the leftmost edge among them.",
-					(AlignAxis::X, AlignAggregate::Center) => "Moves the selected layers left or right so their centers line up with the center of the whole selection.",
-					(AlignAxis::X, AlignAggregate::Max) => "Moves the selected layers so their right edges line up with the rightmost edge among them.",
-					(AlignAxis::Y, AlignAggregate::Min) => "Moves the selected layers so their top edges line up with the topmost edge among them.",
-					(AlignAxis::Y, AlignAggregate::Center) => "Moves the selected layers up or down so their centers line up with the center of the whole selection.",
-					(AlignAxis::Y, AlignAggregate::Max) => "Moves the selected layers so their bottom edges line up with the bottommost edge among them.",
+					(AlignAxis::X, AlignAggregate::Min) => "Then click a point: the selected layers' left edges line up with it. The point snaps to geometry; Enter lines them up with the leftmost edge among them instead.",
+					(AlignAxis::X, AlignAggregate::Center) => "Then click a point: the selected layers' centers line up with it horizontally. The point snaps to geometry; Enter uses the selection's center instead.",
+					(AlignAxis::X, AlignAggregate::Max) => "Then click a point: the selected layers' right edges line up with it. The point snaps to geometry; Enter lines them up with the rightmost edge among them instead.",
+					(AlignAxis::Y, AlignAggregate::Min) => "Then click a point: the selected layers' top edges line up with it. The point snaps to geometry; Enter lines them up with the topmost edge among them instead.",
+					(AlignAxis::Y, AlignAggregate::Center) => "Then click a point: the selected layers' centers line up with it vertically. The point snaps to geometry; Enter uses the selection's center instead.",
+					(AlignAxis::Y, AlignAggregate::Max) => "Then click a point: the selected layers' bottom edges line up with it. The point snaps to geometry; Enter lines them up with the bottommost edge among them instead.",
 				};
 				IconButton::new(icon, 24)
 					.tooltip_label(label)
 					.tooltip_description(description)
-					.on_update(move |_| DocumentMessage::AlignSelectedLayers { axis, aggregate }.into())
+					.on_update(move |_| SelectToolMessage::AlignToPoint { axis, aggregate }.into())
 					.disabled(disabled)
 					.widget_instance()
 			})
@@ -377,7 +382,7 @@ impl LayoutHolder for SelectTool {
 		}
 
 		// Align
-		let disabled = self.tool_data.selected_layers_count < 2;
+		let disabled = self.tool_data.selected_layers_count < 1;
 		widgets.push(Separator::new(SeparatorStyle::Unrelated).widget_instance());
 		widgets.extend(self.alignment_widgets(disabled));
 
@@ -551,6 +556,8 @@ enum SelectToolFsmState {
 	},
 	RotatingBounds,
 	DraggingPivot,
+	/// Dragging a rectangle's corner handle to round that corner (or every corner, with Shift)
+	DraggingCorner,
 }
 
 impl Default for SelectToolFsmState {
@@ -579,6 +586,12 @@ struct Slide {
 
 #[derive(Clone, Debug, Default)]
 struct SelectToolData {
+	/// An alignment waiting for the point to align to, and where the snapped pointer would put it (viewport space)
+	align_to_point: Option<(AlignAxis, AlignAggregate, Option<DVec2>)>,
+	/// The press that picked the alignment point, whose release does nothing else
+	align_press_taken: bool,
+	/// The rectangle corner handle being dragged
+	corner_drag: Option<crate::messages::tool::common_functionality::corner_radius_handles::CornerHandle>,
 	drag_start: ViewportPosition,
 	drag_current: ViewportPosition,
 	slide: Option<Slide>,
@@ -765,7 +778,8 @@ impl SelectToolData {
 		let bbox: [DVec2; 2] = self.selection_box();
 		let above_threshold = bbox[1].distance_squared(bbox[0]) > DRAG_DIRECTION_MODE_DETERMINATION_THRESHOLD.powi(2);
 
-		if self.selection_mode.is_none() && above_threshold {
+		// The current direction decides, so turning the drag around switches between the two
+		if above_threshold {
 			let mode = if bbox[1].x < bbox[0].x {
 				SelectionMode::Touched
 			} else {
@@ -996,9 +1010,90 @@ impl Fsm for SelectToolFsmState {
 		} = tool_action_data;
 
 		let ToolMessage::Select(event) = event else { return self };
+
+		// Picking the point to align the selection to takes the pointer until it's picked or canceled
+		if let SelectToolMessage::AlignToPoint { axis, aggregate } = event {
+			tool_data.align_to_point = Some((axis, aggregate, None));
+			let edge = match (axis, aggregate) {
+				(AlignAxis::X, AlignAggregate::Min) => "Left Edges",
+				(AlignAxis::X, AlignAggregate::Max) => "Right Edges",
+				(AlignAxis::X, AlignAggregate::Center) => "Horizontal Centers",
+				(AlignAxis::Y, AlignAggregate::Min) => "Top Edges",
+				(AlignAxis::Y, AlignAggregate::Max) => "Bottom Edges",
+				(AlignAxis::Y, AlignAggregate::Center) => "Vertical Centers",
+			};
+			HintData(vec![
+				HintGroup(vec![HintInfo::mouse(MouseMotion::Lmb, format!("Align {edge} to This Point (Snaps)"))]),
+				HintGroup(vec![HintInfo::keys([Key::Enter], "Align to the Selection Instead")]),
+				HintGroup(vec![HintInfo::mouse(MouseMotion::Rmb, ""), HintInfo::keys([Key::Escape], "Cancel").prepend_slash()]),
+			])
+			.send_layout(responses);
+			responses.add(FrontendMessage::UpdateMouseCursor { cursor: MouseCursorIcon::Crosshair });
+			responses.add(OverlaysMessage::Draw);
+			return self;
+		}
+		if matches!(event, SelectToolMessage::DragStop { .. }) && std::mem::take(&mut tool_data.align_press_taken) {
+			return self;
+		}
+		if let Some((axis, aggregate, _)) = tool_data.align_to_point {
+			let view = SnapView::new(document, *document_id, input);
+			let to_viewport = document.metadata().document_to_viewport;
+			let snapped = |snap_session: &mut SnapSession| {
+				let free = to_viewport.inverse().transform_point2(input.mouse.position);
+				to_viewport.transform_point2(snap_session.snap_point(view, free, PointOptions::default()))
+			};
+			let finish = |tool_data: &mut SelectToolData, snap_session: &mut SnapSession, responses: &mut VecDeque<Message>| {
+				tool_data.align_to_point = None;
+				snap_session.forget();
+				responses.add(ToolMessage::UpdateHints);
+				responses.add(ToolMessage::UpdateCursor);
+				responses.add(OverlaysMessage::Draw);
+			};
+			match &event {
+				SelectToolMessage::PointerMove { .. } | SelectToolMessage::PointerOutsideViewport { .. } => {
+					let point = snapped(snap_session);
+					tool_data.align_to_point = Some((axis, aggregate, Some(point)));
+					responses.add(OverlaysMessage::Draw);
+					return self;
+				}
+				SelectToolMessage::DragStart { .. } => {
+					let target = snapped(snap_session);
+					responses.add(DocumentMessage::AlignSelectedLayersTo { axis, aggregate, target });
+					tool_data.align_press_taken = true;
+					finish(tool_data, snap_session, responses);
+					return self;
+				}
+				SelectToolMessage::Enter => {
+					responses.add(DocumentMessage::AlignSelectedLayers { axis, aggregate });
+					finish(tool_data, snap_session, responses);
+					return self;
+				}
+				SelectToolMessage::Abort => {
+					finish(tool_data, snap_session, responses);
+					return self;
+				}
+				_ => {}
+			}
+		}
+
 		match (self, event) {
 			(_, SelectToolMessage::Overlays { context: mut overlay_context }) => {
 				crate::messages::tool::common_functionality::layer_origin_cross::draw_for_selected_layers(&mut overlay_context, document);
+
+				// The line the selection will be aligned on, through the (snapped) pointer
+				if let Some((axis, _, Some(point))) = tool_data.align_to_point {
+					let size = viewport.size().into_dvec2();
+					let (start, end) = match axis {
+						AlignAxis::X => (DVec2::new(point.x, 0.), DVec2::new(point.x, size.y)),
+						AlignAxis::Y => (DVec2::new(0., point.y), DVec2::new(size.x, point.y)),
+					};
+					overlay_context.dashed_line(start, end, Some(COLOR_OVERLAY_BLUE), None, Some(5.), Some(4.), None);
+					overlay_context.circle(point, 4., Some(COLOR_OVERLAY_WHITE), Some(COLOR_OVERLAY_BLUE));
+				}
+
+				if matches!(self, SelectToolFsmState::Ready { .. } | SelectToolFsmState::DraggingCorner) {
+					crate::messages::tool::common_functionality::corner_radius_handles::draw_handles(document, &mut overlay_context, input.mouse.position, tool_data.corner_drag.as_ref());
+				}
 
 				let selected_layers_count = document.network_interface.selected_nodes().selected_unlocked_layers(&document.network_interface).count();
 				let paintable_layers_selected = has_paintable_selection(document);
@@ -1434,6 +1529,15 @@ impl Fsm for SelectToolFsmState {
 				tool_data.drag_current = input.mouse.position;
 				tool_data.selection_mode = None;
 
+				// A selected rectangle's corner handle takes the press before anything else
+				if let Some(handle) = crate::messages::tool::common_functionality::corner_radius_handles::hovered_handle(document, input.mouse.position) {
+					responses.add(DocumentMessage::StartTransaction);
+					// A stretched rectangle's stretch moves into its size first, so the corner rounds as a circle
+					crate::messages::tool::common_functionality::corner_radius_handles::bake_rectangle_scale(document, handle.layer, responses);
+					tool_data.corner_drag = Some(handle);
+					return SelectToolFsmState::DraggingCorner;
+				}
+
 				let mut selected: Vec<_> = document.network_interface.selected_nodes().selected_visible_and_unlocked_layers(&document.network_interface).collect();
 				let intersection_list = document.click_list(input, viewport).collect::<Vec<_>>();
 				let intersection = document.find_deepest(&intersection_list);
@@ -1755,6 +1859,37 @@ impl Fsm for SelectToolFsmState {
 
 				SelectToolFsmState::Drawing { selection_shape, has_drawn: true }
 			}
+			(SelectToolFsmState::DraggingCorner, SelectToolMessage::PointerMove { .. }) => {
+				if let Some(handle) = &tool_data.corner_drag {
+					let radius = handle.radius_at(input.mouse.position);
+					handle.set_radius_in(document, radius, input.keyboard.key(Key::Shift), responses);
+				}
+				responses.add(OverlaysMessage::Draw);
+				SelectToolFsmState::DraggingCorner
+			}
+			(SelectToolFsmState::DraggingCorner, SelectToolMessage::DragStop { .. } | SelectToolMessage::Enter) => {
+				let moved = input.mouse.position.distance(tool_data.drag_start) > 0.5;
+				if moved {
+					let all = input.keyboard.key(Key::Shift);
+					responses.add(DocumentMessage::NameInteraction {
+						action: if all { "Rounded All Corners".into() } else { "Rounded a Corner".into() },
+					});
+					responses.add(DocumentMessage::EndTransaction);
+				} else {
+					responses.add(DocumentMessage::AbortTransaction);
+				}
+				tool_data.corner_drag = None;
+				responses.add(OverlaysMessage::Draw);
+				let selection = tool_data.nested_selection_behavior;
+				SelectToolFsmState::Ready { selection }
+			}
+			(SelectToolFsmState::DraggingCorner, SelectToolMessage::Abort) => {
+				responses.add(DocumentMessage::AbortTransaction);
+				tool_data.corner_drag = None;
+				responses.add(OverlaysMessage::Draw);
+				let selection = tool_data.nested_selection_behavior;
+				SelectToolFsmState::Ready { selection }
+			}
 			(SelectToolFsmState::Ready { .. }, SelectToolMessage::PointerMove { .. }) => {
 				let dragging_bounds = tool_data
 					.bounding_box_manager
@@ -1770,6 +1905,11 @@ impl Fsm for SelectToolFsmState {
 				// Dragging the pivot overrules the other operations
 				if tool_data.state_from_pivot_gizmo(input.mouse.position).is_some() {
 					cursor = MouseCursorIcon::Move;
+				}
+
+				// A rectangle's corner handle is grabbed before anything else
+				if crate::messages::tool::common_functionality::corner_radius_handles::hovered_handle(document, input.mouse.position).is_some() {
+					cursor = MouseCursorIcon::Crosshair;
 				}
 
 				// Generate the hover outline
@@ -1851,7 +1991,9 @@ impl Fsm for SelectToolFsmState {
 					responses.add(name_layer_action(verb, tool_data.layers_dragging.len()));
 				}
 
-				if !has_dragged && input.keyboard.key(remove_from_selection) && tool_data.layer_selected_on_start.is_none() {
+				// Ctrl+click (Cmd+click on Mac) on a selected layer also takes it out of the selection, as in most design tools
+				let remove_clicked = input.keyboard.key(remove_from_selection) || input.keyboard.key(Key::Accel);
+				if !has_dragged && remove_clicked && tool_data.layer_selected_on_start.is_none() {
 					// When you click on the layer with remove from selection key (shift) pressed, we deselect all nodes that are children.
 					let quad = tool_data.selection_quad();
 					let intersection = document.intersect_quad_no_artboards(quad, viewport);
@@ -2158,7 +2300,11 @@ impl Fsm for SelectToolFsmState {
 			SelectToolFsmState::Ready { selection } => {
 				let hint_data = HintData(vec![
 					HintGroup({
-						let mut hints = vec![HintInfo::mouse(MouseMotion::Lmb, "Select Object"), HintInfo::keys([Key::Shift], "Extend").prepend_plus()];
+						let mut hints = vec![
+							HintInfo::mouse(MouseMotion::Lmb, "Select Object"),
+							HintInfo::keys([Key::Shift], "Extend").prepend_plus(),
+							HintInfo::keys([Key::Accel], "Deselect Selected").prepend_plus(),
+						];
 						if *selection == NestedSelectionBehavior::Shallowest {
 							hints.extend([HintInfo::keys([Key::Accel], "Deepest").prepend_plus(), HintInfo::mouse(MouseMotion::LmbDouble, "Deepen")]);
 						}
@@ -2241,6 +2387,13 @@ impl Fsm for SelectToolFsmState {
 				let hint_data = HintData(vec![
 					HintGroup(vec![HintInfo::mouse(MouseMotion::Rmb, ""), HintInfo::keys([Key::Escape], "Cancel").prepend_slash()]),
 					snapping_hints(),
+				]);
+				hint_data.send_layout(responses);
+			}
+			SelectToolFsmState::DraggingCorner => {
+				let hint_data = HintData(vec![
+					HintGroup(vec![HintInfo::mouse(MouseMotion::Rmb, ""), HintInfo::keys([Key::Escape], "Cancel").prepend_slash()]),
+					HintGroup(vec![HintInfo::keys([Key::Shift], "Round All Corners")]),
 				]);
 				hint_data.send_layout(responses);
 			}

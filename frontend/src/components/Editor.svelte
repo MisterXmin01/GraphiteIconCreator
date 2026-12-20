@@ -359,15 +359,16 @@
 		}
 
 		:global(.icon-button),
-		:global(.checkbox-input),
+		:global(.checkbox-input label),
 		:global(.tool-shelf .icon-button),
 		:global(.text-button) {
 			position: relative;
 		}
 
 		// Invisible padding grows each button's touch target to 44 px without moving the layout
+		// (on a checkbox it belongs to the label, which is what toggles it, not to the row around it, which would take the tap instead)
 		:global(.icon-button)::after,
-		:global(.checkbox-input)::after {
+		:global(.checkbox-input label)::after {
 			content: "";
 			position: absolute;
 			left: 50%;
@@ -381,10 +382,6 @@
 		:global(.icon-button.size-24) {
 			min-width: 32px;
 			min-height: 32px;
-		}
-
-		:global(.top-toolbar) {
-			height: 52px;
 		}
 	}
 </style>

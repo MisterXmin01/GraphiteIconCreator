@@ -10,6 +10,8 @@ pub enum NavigationMessage {
 	BeginCanvasTilt { was_dispatched_from_menu: bool },
 	BeginCanvasZoom { artwork_behind_graph: bool },
 	CanvasPan { delta: DVec2 },
+	/// A two-finger touch gesture: the fingers' midpoint moved by `pan` and their spread changed by `zoom_ratio`, both in viewport pixels around `center`.
+	TouchGesture { pan: DVec2, zoom_ratio: f64, center: DVec2 },
 	CanvasPanAbortPrepare { x_not_y_axis: bool },
 	CanvasPanAbort { x_not_y_axis: bool },
 	CanvasPanByViewportFraction { delta: DVec2 },

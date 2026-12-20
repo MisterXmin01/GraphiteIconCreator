@@ -123,6 +123,7 @@
 	{tooltipDescription}
 	{tooltipShortcut}
 	bind:this={self}
+	data-field-input
 	{...$$restProps}
 >
 	{#if label}

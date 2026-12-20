@@ -260,8 +260,8 @@ impl NodeGraphExecutor {
 		Ok(())
 	}
 
-	pub fn submit_overlays(&self, context: crate::messages::portfolio::document::overlays::utility_types::OverlayContext) {
-		if let Err(error) = self.sender.send(GraphRuntimeRequest::RenderOverlays(context)) {
+	pub fn submit_overlays(&self, context: crate::messages::portfolio::document::overlays::utility_types::OverlayContext, document_to_viewport: glam::DAffine2) {
+		if let Err(error) = self.sender.send(GraphRuntimeRequest::RenderOverlays(context, document_to_viewport)) {
 			log::error!("Failed to send the overlays: {error}");
 		}
 	}

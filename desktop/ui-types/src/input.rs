@@ -13,6 +13,11 @@ impl InputEvent {
 		PointerInputEventBuilder { position: UnknownPosition }
 	}
 
+	/// A finger touching the interface, passed on as a real touch so the page can scroll and tap with it
+	pub fn touch(id: i32, position: PhysicalPosition<f64>, phase: TouchPhase) -> InputEventBuilder {
+		InputEventBuilder::new(InputEventKind::Touch { id, position, phase })
+	}
+
 	pub fn key(event: &KeyEvent) -> InputEventBuilder {
 		let action = match (event.state, event.repeat) {
 			(ElementState::Pressed, false) => KeyAction::Press,
@@ -204,6 +209,11 @@ pub enum InputEventKind {
 		position: Option<PhysicalPosition<f64>>,
 		action: PointerAction,
 	},
+	Touch {
+		id: i32,
+		position: PhysicalPosition<f64>,
+		phase: TouchPhase,
+	},
 	Key {
 		key: Key,
 		key_without_modifiers: Key,
@@ -224,6 +234,14 @@ pub enum PointerAction {
 	ScrollLines { x: f64, y: f64 },
 	ScrollPixels { x: f64, y: f64 },
 	Zoom(f64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum TouchPhase {
+	Pressed,
+	Moved,
+	Released,
+	Cancelled,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

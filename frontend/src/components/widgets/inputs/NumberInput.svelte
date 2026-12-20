@@ -965,6 +965,7 @@
 
 <FieldInput
 	class="number-input"
+	data-number-input
 	classes={{
 		narrow,
 		increment: mode === "Increment",

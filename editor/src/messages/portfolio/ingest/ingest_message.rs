@@ -20,6 +20,10 @@ pub enum IngestMessage {
 	},
 	Open,
 	Import,
+	/// Picks a picture or SVG to show as a reference beside or behind the icons
+	ImportReference,
+	/// Picks an SVG whose outlines become guide geometry
+	ImportGuide,
 	SetResourceInput {
 		document_id: DocumentId,
 		node_id: NodeId,

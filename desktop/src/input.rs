@@ -1,11 +1,25 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use winit::dpi::PhysicalPosition;
-use winit::event::{ButtonSource, ElementState, MouseButton, MouseScrollDelta, PointerSource, TabletToolData, TabletToolKind, WindowEvent};
+use winit::event::{ButtonSource, ElementState, FingerId, MouseButton, MouseScrollDelta, PointerKind, PointerSource, TabletToolData, TabletToolKind, WindowEvent};
 use winit::keyboard::ModifiersState;
 
-use crate::ui::{InputEvent, MULTICLICK_ALLOWED_TRAVEL, MULTICLICK_TIMEOUT, PINCH_ZOOM_SPEED, SCROLL_LINE_HEIGHT, SCROLL_LINE_WIDTH, SCROLL_SPEED_X, SCROLL_SPEED_Y};
-use crate::wrapper::messages::{EditorPointerState, InputMessage, ModifierKeys, MouseKeys, ScrollDelta};
+use crate::ui::{InputEvent, TouchPhase, MULTICLICK_ALLOWED_TRAVEL, MULTICLICK_TIMEOUT, PINCH_ZOOM_SPEED, SCROLL_LINE_HEIGHT, SCROLL_LINE_WIDTH, SCROLL_SPEED_X, SCROLL_SPEED_Y};
+use crate::wrapper::messages::{EditorPointerState, InputMessage, Key, ModifierKeys, MouseKeys, ScrollDelta};
+
+/// How far a lone finger on the canvas may move, in physical pixels, before it counts as drawing rather than the start of a two-finger gesture
+const TOUCH_START_TRAVEL: f64 = 10.;
+/// How long a lone finger on the canvas waits for a second finger before a slow drag starts drawing
+const TOUCH_START_DELAY: Duration = Duration::from_millis(90);
+/// How far a lone finger has to move, after the wait for a second finger, to start drawing rather than count as held still
+const TOUCH_SLOW_TRAVEL: f64 = 4.;
+/// How long a finger held still on the canvas takes to act as a right click, which ends a polyline or spline, or cancels
+const TOUCH_LONG_PRESS: Duration = Duration::from_millis(500);
+
+/// Whether the wheel message being handled was flagged with Control by the system without the key being down, which is how
+/// Windows sends a precision touchpad's pinch. Set by the window's message handler just before winit turns it into a wheel event.
+pub(crate) static WHEEL_WITH_CONTROL: AtomicBool = AtomicBool::new(false);
 
 // Marks input event as observe-only, meaning it should not result in any input messages being send by the frontend.
 // And should instead be ignored by frontend input processing and only be used to update the UI state (hover, cursor).
@@ -28,6 +42,36 @@ pub(crate) struct InputState {
 	pointer_state: PointerState,
 	click_tracker: ClickTracker,
 	shake_tracker: ShakeTracker,
+	touch: TouchState,
+}
+
+/// A finger that is down, and whether it landed on the interface or the canvas
+#[derive(Clone, Copy)]
+struct Finger {
+	id: FingerId,
+	position: PhysicalPosition<f64>,
+	route: Route,
+}
+
+/// What the fingers on the canvas are doing
+#[derive(Clone, Copy, Default)]
+enum CanvasTouch {
+	#[default]
+	Idle,
+	/// One finger is down, but it may still become a two-finger gesture
+	Waiting { since: Instant, origin: PhysicalPosition<f64> },
+	/// One finger is drawing, sent to the editor as the left mouse button
+	Drawing,
+	/// Two fingers pan and zoom the canvas
+	Gesture { center: PhysicalPosition<f64>, spread: f64 },
+	/// A gesture ended with a finger still down, which is ignored until it lifts so it does not draw by accident
+	Ending,
+}
+
+#[derive(Default)]
+struct TouchState {
+	fingers: Vec<Finger>,
+	canvas: CanvasTouch,
 }
 
 impl InputState {
@@ -41,6 +85,7 @@ impl InputState {
 			pointer_state: PointerState::Hover { route: Route::Ui },
 			click_tracker: ClickTracker::default(),
 			shake_tracker: ShakeTracker::default(),
+			touch: TouchState::default(),
 		}
 	}
 
@@ -93,6 +138,9 @@ impl InputState {
 	}
 
 	pub(crate) fn process(&mut self, event: &WindowEvent, mut editor_callback: impl FnMut(InputMessage), mut ui_callback: impl FnMut(InputEvent)) {
+		if self.process_touch(event, &mut editor_callback, &mut ui_callback) {
+			return;
+		}
 		match event {
 			WindowEvent::PointerMoved { position, source, .. } => {
 				self.pointer_position = *position;
@@ -217,6 +265,8 @@ impl InputState {
 				}
 			}
 			WindowEvent::MouseWheel { delta, .. } => {
+				// A touchpad pinch zooms the canvas like Ctrl and the wheel
+				let pinch = WHEEL_WITH_CONTROL.swap(false, Ordering::Relaxed) && !self.modifiers.control_key();
 				if self.pointer_locked() || self.ui_captures(self.pointer_position) {
 					let input = match delta {
 						MouseScrollDelta::LineDelta(x, y) => InputEvent::pointer().scrolled_lines(f64::from(*x), f64::from(*y)),
@@ -234,10 +284,11 @@ impl InputState {
 				};
 
 				let scroll_delta = ScrollDelta::new(-x * SCROLL_SPEED_X, -y * SCROLL_SPEED_Y, 0.);
+				let modifier_keys = if pinch { self.modifier_keys() | ModifierKeys::CONTROL } else { self.modifier_keys() };
 
 				editor_callback(InputMessage::WheelScroll {
 					editor_mouse_state: EditorPointerState { scroll_delta, ..self.pointer_state() },
-					modifier_keys: self.modifier_keys(),
+					modifier_keys,
 				});
 			}
 			WindowEvent::PinchGesture { delta, .. } => {
@@ -259,6 +310,201 @@ impl InputState {
 			WindowEvent::KeyboardInput { event, .. } => ui_callback(InputEvent::key(event).modifiers(self.modifiers).build()),
 			_ => {}
 		}
+	}
+
+	/// Handles fingers: on the interface they are passed on as touches, so panels scroll and buttons tap.
+	/// On the canvas one finger draws like the left mouse button, and two fingers pan and pinch-zoom.
+	/// Returns whether the event was a touch.
+	fn process_touch(&mut self, event: &WindowEvent, editor_callback: &mut impl FnMut(InputMessage), ui_callback: &mut impl FnMut(InputEvent)) -> bool {
+		match event {
+			WindowEvent::PointerEntered { kind: PointerKind::Touch(_), .. } | WindowEvent::PointerLeft { kind: PointerKind::Touch(_), .. } => true,
+			WindowEvent::PointerButton {
+				state,
+				position,
+				button: ButtonSource::Touch { finger_id, .. },
+				..
+			} => {
+				match state {
+					ElementState::Pressed => self.finger_down(*finger_id, *position, editor_callback, ui_callback),
+					ElementState::Released => self.finger_up(*finger_id, *position, editor_callback, ui_callback),
+				}
+				true
+			}
+			WindowEvent::PointerMoved {
+				position,
+				source: PointerSource::Touch { finger_id, .. },
+				..
+			} => {
+				self.finger_move(*finger_id, *position, editor_callback, ui_callback);
+				true
+			}
+			_ => false,
+		}
+	}
+
+	fn finger_down(&mut self, id: FingerId, position: PhysicalPosition<f64>, editor_callback: &mut impl FnMut(InputMessage), ui_callback: &mut impl FnMut(InputEvent)) {
+		self.touch.fingers.retain(|finger| finger.id != id);
+		// A finger joining fingers already on the interface stays with them, so a panel can be scrolled with two fingers
+		let route = if self.touch.fingers.iter().any(|finger| finger.route == Route::Ui) { Route::Ui } else { self.route(position) };
+		self.touch.fingers.push(Finger { id, position, route });
+
+		if route == Route::Ui {
+			ui_callback(InputEvent::touch(touch_id(id), position, TouchPhase::Pressed).modifiers(self.modifiers).build());
+			return;
+		}
+
+		let on_canvas = self.canvas_fingers();
+		// The interface is told of the first finger on the canvas (as an observe-only click, like a mouse press there), so it can close
+		// what a press elsewhere would close, like the on-screen keyboard, applying the field it was typing into
+		if on_canvas.len() == 1 {
+			ui_callback(InputEvent::pointer().position(position).pressed(MouseButton::Left, 1).modifiers(self.modifiers).observe_only().build());
+			ui_callback(InputEvent::pointer().position(position).released(MouseButton::Left, 1).modifiers(self.modifiers).observe_only().build());
+		}
+		self.touch.canvas = match (self.touch.canvas, on_canvas.len()) {
+			(_, 1) => CanvasTouch::Waiting { since: Instant::now(), origin: position },
+			(CanvasTouch::Drawing, _) => {
+				// The first finger had already started drawing, which the second finger turns into a gesture instead
+				self.cancel_canvas_stroke(position, editor_callback);
+				gesture_start(&on_canvas)
+			}
+			(CanvasTouch::Waiting { .. } | CanvasTouch::Idle | CanvasTouch::Ending, _) => gesture_start(&on_canvas),
+			(gesture @ CanvasTouch::Gesture { .. }, _) => gesture,
+		};
+	}
+
+	fn finger_move(&mut self, id: FingerId, position: PhysicalPosition<f64>, editor_callback: &mut impl FnMut(InputMessage), ui_callback: &mut impl FnMut(InputEvent)) {
+		let Some(finger) = self.touch.fingers.iter_mut().find(|finger| finger.id == id) else { return };
+		finger.position = position;
+		if finger.route == Route::Ui {
+			ui_callback(InputEvent::touch(touch_id(id), position, TouchPhase::Moved).modifiers(self.modifiers).build());
+			return;
+		}
+
+		match self.touch.canvas {
+			CanvasTouch::Waiting { since, origin } => {
+				let travel = ((position.x - origin.x).powi(2) + (position.y - origin.y).powi(2)).sqrt();
+				// A finger held still is left waiting, so it can become a long press
+				if travel > TOUCH_START_TRAVEL || (since.elapsed() > TOUCH_START_DELAY && travel > TOUCH_SLOW_TRAVEL) {
+					self.start_canvas_stroke(origin, editor_callback);
+					self.send_canvas_move(position, MouseKeys::LEFT, editor_callback);
+				}
+			}
+			CanvasTouch::Drawing => self.send_canvas_move(position, MouseKeys::LEFT, editor_callback),
+			CanvasTouch::Gesture { center, spread } => {
+				let on_canvas = self.canvas_fingers();
+				let CanvasTouch::Gesture { center: new_center, spread: new_spread } = gesture_start(&on_canvas) else { return };
+				let scale = self.scale();
+				let zoom_ratio = if spread > 1. && new_spread > 1. { new_spread / spread } else { 1. };
+				editor_callback(InputMessage::TouchGesture {
+					center: (center.x / scale, center.y / scale).into(),
+					pan: ((new_center.x - center.x) / scale, (new_center.y - center.y) / scale),
+					zoom_ratio,
+				});
+				self.touch.canvas = CanvasTouch::Gesture { center: new_center, spread: new_spread };
+			}
+			CanvasTouch::Idle | CanvasTouch::Ending => {}
+		}
+	}
+
+	fn finger_up(&mut self, id: FingerId, position: PhysicalPosition<f64>, editor_callback: &mut impl FnMut(InputMessage), ui_callback: &mut impl FnMut(InputEvent)) {
+		let Some(index) = self.touch.fingers.iter().position(|finger| finger.id == id) else { return };
+		let finger = self.touch.fingers.remove(index);
+		if finger.route == Route::Ui {
+			ui_callback(InputEvent::touch(touch_id(id), position, TouchPhase::Released).modifiers(self.modifiers).build());
+			return;
+		}
+
+		let remaining = self.canvas_fingers();
+		self.touch.canvas = match self.touch.canvas {
+			CanvasTouch::Waiting { origin, .. } => {
+				// A quick tap: press and release where the finger landed, so a wobble doesn't make it a small drag
+				let _ = position;
+				self.start_canvas_stroke(origin, editor_callback);
+				self.end_canvas_stroke(origin, editor_callback);
+				CanvasTouch::Idle
+			}
+			CanvasTouch::Drawing => {
+				self.end_canvas_stroke(position, editor_callback);
+				CanvasTouch::Idle
+			}
+			CanvasTouch::Gesture { .. } | CanvasTouch::Ending if remaining.len() >= 2 => gesture_start(&remaining),
+			_ if remaining.is_empty() => CanvasTouch::Idle,
+			_ => CanvasTouch::Ending,
+		};
+	}
+
+	/// Called often while the app runs, so a finger held still on the canvas can turn into a right click without moving
+	pub(crate) fn poll(&mut self, mut editor_callback: impl FnMut(InputMessage)) {
+		let CanvasTouch::Waiting { since, origin } = self.touch.canvas else { return };
+		if since.elapsed() < TOUCH_LONG_PRESS || self.canvas_fingers().len() != 1 {
+			return;
+		}
+		self.send_canvas_move(origin, MouseKeys::empty(), &mut editor_callback);
+		editor_callback(InputMessage::PointerDown {
+			editor_mouse_state: self.finger_pointer_state(origin, MouseKeys::RIGHT),
+			modifier_keys: self.modifier_keys(),
+		});
+		editor_callback(InputMessage::PointerUp {
+			editor_mouse_state: self.finger_pointer_state(origin, MouseKeys::empty()),
+			modifier_keys: self.modifier_keys(),
+		});
+		// The finger is let go of until it lifts, so it draws nothing after the right click
+		self.touch.canvas = CanvasTouch::Ending;
+	}
+
+	fn canvas_fingers(&self) -> Vec<Finger> {
+		self.touch.fingers.iter().filter(|finger| finger.route == Route::Editor).copied().collect()
+	}
+
+	fn finger_pointer_state(&self, position: PhysicalPosition<f64>, keys: MouseKeys) -> EditorPointerState {
+		EditorPointerState {
+			editor_position: (position.x / self.scale(), position.y / self.scale()).into(),
+			mouse_keys: keys,
+			time: Some(self.start.elapsed().as_secs_f64() * 1000.),
+			..Default::default()
+		}
+	}
+
+	fn send_canvas_move(&self, position: PhysicalPosition<f64>, keys: MouseKeys, editor_callback: &mut impl FnMut(InputMessage)) {
+		editor_callback(InputMessage::PointerMove {
+			editor_mouse_state: self.finger_pointer_state(position, keys),
+			modifier_keys: self.modifier_keys(),
+		});
+	}
+
+	fn start_canvas_stroke(&mut self, position: PhysicalPosition<f64>, editor_callback: &mut impl FnMut(InputMessage)) {
+		self.send_canvas_move(position, MouseKeys::empty(), editor_callback);
+		editor_callback(InputMessage::PointerDown {
+			editor_mouse_state: self.finger_pointer_state(position, MouseKeys::LEFT),
+			modifier_keys: self.modifier_keys(),
+		});
+		self.touch.canvas = CanvasTouch::Drawing;
+	}
+
+	fn end_canvas_stroke(&self, position: PhysicalPosition<f64>, editor_callback: &mut impl FnMut(InputMessage)) {
+		editor_callback(InputMessage::PointerUp {
+			editor_mouse_state: self.finger_pointer_state(position, MouseKeys::empty()),
+			modifier_keys: self.modifier_keys(),
+		});
+	}
+
+	/// Undoes what a finger had started drawing, as Escape does, then lets go of the button
+	fn cancel_canvas_stroke(&self, position: PhysicalPosition<f64>, editor_callback: &mut impl FnMut(InputMessage)) {
+		let time = Some(self.start.elapsed().as_secs_f64() * 1000.);
+		let modifier_keys = self.modifier_keys();
+		editor_callback(InputMessage::KeyDown {
+			key: Key::Escape,
+			key_repeat: false,
+			modifier_keys,
+			time,
+		});
+		editor_callback(InputMessage::KeyUp {
+			key: Key::Escape,
+			key_repeat: false,
+			modifier_keys,
+			time,
+		});
+		self.end_canvas_stroke(position, editor_callback);
 	}
 
 	fn scale(&self) -> f64 {
@@ -308,6 +554,19 @@ impl InputState {
 		keys.set(ModifierKeys::META_OR_COMMAND, self.modifiers.meta_key());
 		keys
 	}
+}
+
+/// The midpoint and spread of the first two fingers on the canvas, as the start of a gesture
+fn gesture_start(fingers: &[Finger]) -> CanvasTouch {
+	let [first, second, ..] = fingers else { return CanvasTouch::Ending };
+	let center = PhysicalPosition::new((first.position.x + second.position.x) / 2., (first.position.y + second.position.y) / 2.);
+	let spread = ((first.position.x - second.position.x).powi(2) + (first.position.y - second.position.y).powi(2)).sqrt();
+	CanvasTouch::Gesture { center, spread }
+}
+
+/// The page's id for a finger, which only needs to stay the same while the finger is down
+fn touch_id(id: FingerId) -> i32 {
+	(id.into_raw() % (i32::MAX as usize)) as i32
 }
 
 #[derive(Clone, Copy)]

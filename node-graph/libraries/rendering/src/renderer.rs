@@ -5700,7 +5700,12 @@ fn collect_vector_items_metadata<'a>(
 			// Only item 0 is recorded since editing tools can only target a single item currently.
 			// If that item has no paint attribute, none is recorded.
 			if let std::collections::hash_map::Entry::Vacant(e) = metadata.vector_data.entry(element_id) {
-				e.insert(Arc::new(Item::new_from_element(source.clone()).with_attribute(ATTR_PATHS, source_paths.clone())));
+				let mut recorded = Item::new_from_element(source.clone()).with_attribute(ATTR_PATHS, source_paths.clone());
+				// Where the Corner Styles node found corners before shaping them, so the Corner tool keeps their numbering
+				if let Some(sites) = item.attribute::<Vec<f64>>("corner_sites") {
+					recorded = recorded.with_attribute("corner_sites", sites.clone());
+				}
+				e.insert(Arc::new(recorded));
 
 				if let Some(appearance) = appearance {
 					metadata.appearance_attributes.insert(element_id, Arc::new(appearance.clone()));

@@ -452,6 +452,8 @@ pub struct TextInput {
 	pub label: Option<String>,
 	pub placeholder: Option<String>,
 	pub disabled: bool,
+	/// Completions listed below the field while typing, filtered by what's typed (for a command line)
+	pub suggestions: Vec<TextSuggestion>,
 
 	// Styling
 	pub narrow: bool,
@@ -473,6 +475,19 @@ pub struct TextInput {
 	#[serde(skip)]
 	#[derivative(Debug = "ignore", PartialEq = "ignore")]
 	pub on_commit: WidgetCallback<()>,
+}
+
+/// One completion a text field offers while typing: the text it puts in the field, what it does, and the words it's found by
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TextSuggestion {
+	pub text: String,
+	pub description: String,
+	/// Every name it's found by, lowercase (the text and any aliases)
+	pub keywords: Vec<String>,
+	/// Whether it's followed by something to type, so picking it leaves the field open for that instead of committing it
+	#[serde(rename = "takesArguments")]
+	pub takes_arguments: bool,
 }
 
 /// A math expression's text field, typeset with math italics and syntax highlighting as it is edited.
@@ -708,6 +723,8 @@ pub struct ColorPresetsInput {
 	pub disabled: bool,
 	#[serde(rename = "showNoneOption")]
 	pub show_none_option: bool,
+	/// The document's own named colors (its palette and color variables), offered beside the fixed presets
+	pub swatches: Vec<ColorSwatch>,
 
 	// Callbacks
 	#[serde(skip)]
@@ -718,11 +735,24 @@ pub struct ColorPresetsInput {
 	pub on_commit: WidgetCallback<()>,
 }
 
+/// A named color the color picker offers as a one-click choice.
+#[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ColorSwatch {
+	pub name: String,
+	/// A CSS hex color code
+	pub color: String,
+	/// Where it comes from, such as "Palette" or "Variable"
+	pub group: String,
+}
+
 #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ColorPresetsInputUpdate {
 	Preset(FillChoice<SRGBA8>),
 	EyedropperColorCode(String),
+	/// One of the document's named colors, which stays linked to whatever it's picked for
+	Swatch(ColorSwatch),
 }
 
 #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]

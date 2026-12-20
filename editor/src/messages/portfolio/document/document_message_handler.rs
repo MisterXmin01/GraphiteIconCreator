@@ -427,6 +427,50 @@ impl MessageHandler<DocumentMessage, DocumentMessageContext<'_>> for DocumentMes
 					});
 				}
 			}
+			DocumentMessage::AlignSelectedLayersTo { axis, aggregate, target } => {
+				let axis_vector = match axis {
+					AlignAxis::X => DVec2::X,
+					AlignAxis::Y => DVec2::Y,
+				};
+				let layers: Vec<_> = self
+					.network_interface
+					.selected_nodes()
+					.selected_visible_and_unlocked_layers(&self.network_interface)
+					.filter(|layer| {
+						// A layer inside another selected one moves with it already
+						!layer.ancestors(self.metadata()).skip(1).any(|ancestor| {
+							self.network_interface
+								.selected_nodes()
+								.selected_layers_contains(ancestor, self.metadata())
+						})
+					})
+					.collect();
+				if layers.is_empty() {
+					return;
+				}
+				responses.add(DocumentMessage::AddTransaction);
+				responses.add(DocumentMessage::NameInteraction {
+					action: format!("Aligned {} Layer{} to a Point", layers.len(), if layers.len() == 1 { "" } else { "s" }),
+				});
+				for layer in layers {
+					let Some(bbox) = self.metadata().bounding_box_viewport(layer) else { continue };
+					let edge = match aggregate {
+						AlignAggregate::Min => bbox[0],
+						AlignAggregate::Max => bbox[1],
+						AlignAggregate::Center => (bbox[0] + bbox[1]) / 2.,
+					};
+					let translation = (target - edge) * axis_vector;
+					if translation.length_squared() < 1e-12 {
+						continue;
+					}
+					responses.add(GraphOperationMessage::TransformChange {
+						layer,
+						transform: DAffine2::from_translation(translation),
+						transform_in: TransformIn::Viewport,
+						skip_rerender: false,
+					});
+				}
+			}
 			DocumentMessage::RemoveArtboards => {
 				responses.add(GraphOperationMessage::RemoveArtboards);
 			}
@@ -854,6 +898,9 @@ impl MessageHandler<DocumentMessage, DocumentMessageContext<'_>> for DocumentMes
 				if self.icon_set.keylines.visible {
 					crate::messages::portfolio::document::overlays::grid_overlays::keyline_overlay(self, &mut overlay_context);
 				}
+				if self.icon_set.guides.visible {
+					crate::messages::portfolio::document::overlays::grid_overlays::guide_overlay(self, &mut overlay_context);
+				}
 				crate::messages::portfolio::document::overlays::grid_overlays::theme_block_overlay(self, &mut overlay_context);
 			}
 			DocumentMessage::GridVisibility { visible } => {
@@ -1069,7 +1116,8 @@ impl MessageHandler<DocumentMessage, DocumentMessageContext<'_>> for DocumentMes
 				parent_and_insert_index,
 				place_at_origin,
 			} => {
-				let layer_parent = self.new_layer_parent(true);
+				// A given destination is the parent the placement is measured in, so the layer lands where it is meant to
+				let layer_parent = parent_and_insert_index.map_or_else(|| self.new_layer_parent(true), |(parent, _)| parent);
 				let image_size = size.as_dvec2();
 
 				let mut transform = if place_at_origin {
@@ -1135,7 +1183,8 @@ impl MessageHandler<DocumentMessage, DocumentMessageContext<'_>> for DocumentMes
 				parent_and_insert_index,
 				place_at_origin,
 			} => {
-				let layer_parent = self.new_layer_parent(true);
+				// A given destination is the parent the placement is measured in, so the layer lands where it is meant to
+				let layer_parent = parent_and_insert_index.map_or_else(|| self.new_layer_parent(true), |(parent, _)| parent);
 				let transform = if place_at_origin {
 					// File-open flow: place at document origin so `WrapContentInArtboard` can wrap it without extra Transform nodes
 					DAffine2::IDENTITY

@@ -240,7 +240,17 @@ impl MessageHandler<GraphOperationMessage, GraphOperationMessageContext<'_>> for
 						// Nothing to do here: we have a stack full of artboards!
 					} else if network_interface.is_layer(node_id, &[]) {
 						// We have a stack of non-layer artboards.
-						for (insert_index, layer) in LayerNodeIdentifier::ROOT_PARENT.children(document_metadata).filter(|&layer| layer != artboard_layer).enumerate() {
+						// Other artboards never nest, and reference images stay outside every artboard
+						let is_reference = |layer: LayerNodeIdentifier| {
+							network_interface
+								.node_metadata(&layer.to_node(), &[])
+								.is_some_and(|node| node.persistent_metadata.display_name.starts_with(crate::messages::portfolio::icon_set::REFERENCE_PREFIX))
+						};
+						let adopted: Vec<LayerNodeIdentifier> = LayerNodeIdentifier::ROOT_PARENT
+							.children(document_metadata)
+							.filter(|&layer| layer != artboard_layer && !network_interface.is_artboard(&layer.to_node(), &[]) && !is_reference(layer))
+							.collect();
+						for (insert_index, layer) in adopted.into_iter().enumerate() {
 							// Parent the layer to our new artboard (retaining ordering)
 							responses.add(NodeGraphMessage::MoveLayerToStack {
 								layer,

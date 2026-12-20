@@ -162,6 +162,21 @@ impl MessageHandler<NavigationMessage, NavigationMessageContext<'_>> for Navigat
 				responses.add(EventMessage::CanvasTransformed);
 				responses.add(DocumentMessage::PTZUpdate);
 			}
+			NavigationMessage::TouchGesture { pan, zoom_ratio, center } => {
+				if pan.is_finite() && pan != DVec2::ZERO {
+					responses.add(NavigationMessage::CanvasPan { delta: pan });
+				}
+				if !zoom_ratio.is_finite() || zoom_ratio <= 0. || (zoom_ratio - 1.).abs() < 1e-6 {
+					return;
+				}
+				let Some(ptz) = get_ptz(document_ptz, network_interface, graph_view_overlay_open, breadcrumb_network_path) else {
+					return;
+				};
+				let zoom = (ptz.zoom() * zoom_ratio).clamp(VIEWPORT_ZOOM_SCALE_MIN, VIEWPORT_ZOOM_SCALE_MAX);
+				// The point between the fingers stays under them while zooming
+				responses.add(self.center_zoom(viewport.size().into(), zoom / ptz.zoom(), center));
+				responses.add(NavigationMessage::CanvasZoomSet { zoom_factor: zoom });
+			}
 			NavigationMessage::CanvasPanAbortPrepare { x_not_y_axis } => {
 				let Some(ptz) = get_ptz_mut(document_ptz, network_interface, graph_view_overlay_open, breadcrumb_network_path) else {
 					log::error!("Could not get PTZ in CanvasPanAbortPrepare");
@@ -368,7 +383,8 @@ impl MessageHandler<NavigationMessage, NavigationMessageContext<'_>> for Navigat
 				let (pos1, pos2) = (pos1.min(pos2), pos1.max(pos2));
 				let diagonal = pos2 - pos1;
 
-				if !diagonal.is_finite() || diagonal.length() < f64::EPSILON * 1000. || viewport.size().into_dvec2() == DVec2::ZERO {
+				// A viewport collapsed along either axis (as it briefly is while the window maximizes or goes fullscreen) would zoom to nothing and throw the pan far away
+				if !diagonal.is_finite() || diagonal.length() < f64::EPSILON * 1000. || viewport.size().into_dvec2().min_element() < 1. {
 					warn!("Cannot center since the viewport size is 0 or the bounds are non-finite");
 					return;
 				}

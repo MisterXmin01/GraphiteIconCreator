@@ -824,7 +824,8 @@ impl PathToolData {
 		let bbox = self.selection_box(metadata);
 		let above_threshold = bbox[1].distance_squared(bbox[0]) > DRAG_DIRECTION_MODE_DETERMINATION_THRESHOLD.powi(2);
 
-		if self.selection_mode.is_none() && above_threshold {
+		// The current direction decides, so turning the drag around switches between the two
+		if above_threshold {
 			let mode = if bbox[1].x < bbox[0].x {
 				SelectionMode::Touched
 			} else {

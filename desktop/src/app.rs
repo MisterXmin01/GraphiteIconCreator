@@ -715,6 +715,8 @@ impl ApplicationHandler for App {
 	}
 
 	fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
+		let scheduler = &self.app_event_scheduler;
+		self.input_state.poll(|message| scheduler.schedule(AppEvent::DesktopWrapperMessage(DesktopWrapperMessage::Input(message))));
 		event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(10)));
 	}
 }

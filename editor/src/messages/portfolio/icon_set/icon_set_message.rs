@@ -1,4 +1,4 @@
-use super::utility_types::{GlobalVariable, IconSetConfig, VariableKind};
+use super::utility_types::{GlobalVariable, GuideShape, IconSetConfig, VariableKind};
 use crate::messages::prelude::*;
 
 /// Which variants a regeneration rewrites.
@@ -32,6 +32,8 @@ pub enum ToolbarTab {
 	Draw,
 	Modify,
 	GridAlign,
+	/// The guide circles, rectangles and outlines drawn in every icon to snap to
+	Guides,
 	VariantsExport,
 }
 
@@ -89,6 +91,10 @@ pub enum IconSetMessage {
 		name: Option<String>,
 		svg: String,
 	},
+	/// Moves the scale of these rectangle layers into their width and height, so their corners stay circular.
+	BakeRectangleScales {
+		layers: Vec<u64>,
+	},
 	/// Multiplies the stroke weights inside these artboards, since scaling a layer doesn't scale its stroke.
 	ScaleStrokes {
 		artboards: Vec<u64>,
@@ -110,6 +116,30 @@ pub enum IconSetMessage {
 		checked: bool,
 	},
 	DeleteChecked,
+	/// Shows or hides an icon's variants in the Icon List.
+	ToggleExpanded {
+		base: u64,
+	},
+	ExpandAll {
+		expanded: bool,
+	},
+	/// Adds a folder holding the checked icons (or the selected ones).
+	NewFolder,
+	RenameFolder {
+		index: usize,
+		name: String,
+	},
+	/// Removes a folder; its icons stay, outside any folder.
+	DeleteFolder {
+		index: usize,
+	},
+	ToggleFolder {
+		index: usize,
+	},
+	/// Moves the checked icons (or the selected ones) into a folder, or out of every folder for `None`.
+	MoveToFolder {
+		index: Option<usize>,
+	},
 	Reflow,
 	/// Lays out the icons without opening a new undo step, for use at the end of another batch action.
 	ReflowWithinTransaction,
@@ -157,6 +187,43 @@ pub enum IconSetMessage {
 	},
 	MirrorSelected,
 	RadialArraySelected,
+	/// Shows a picture or SVG as a reference in its own locked, half see-through artboard, which is left out of every icon operation.
+	/// Sets the fill of every selected shape (`None` removes it).
+	SetSelectionFill { color: Option<graphene_std::Color> },
+	/// Sets the stroke color of every selected shape (`None` removes the stroke paint).
+	SetSelectionStroke { color: Option<graphene_std::Color> },
+	/// Sets the stroke width of every selected shape.
+	SetSelectionStrokeWidth { width: f64 },
+	/// Joins the selected paths at their meeting ends into one continuous shape.
+	JoinSelected,
+	/// Picks which guide set the Variables panel edits: the shared one (`None`) or one icon size's own
+	SetGuideEditSize { size: Option<f64> },
+	/// Runs a command typed into the command line, such as `rect`, `pl` or `fillet 4`
+	RunCommand { text: String },
+	/// A named color (palette or color variable) was picked in a color picker: the selected shapes whose fill or stroke
+	/// it changes become linked to it, and follow it when it's edited.
+	SwatchPicked { swatch: crate::messages::layout::utility_types::widgets::input_widgets::ColorSwatch },
+	/// Adds the outlines of an SVG file to the guide set being edited
+	ImportGuideSvg { svg: String },
+	/// Opens the guide set being edited in a new document, as paths to draw and change with every tool
+	DrawGuides,
+	/// Fills the guide drawing document just opened (the active one) with the guides, on an artboard of the icon size
+	SetUpGuideDrawing { size: f64, svg: String },
+	/// Turns everything drawn in the guide drawing document into the guide set it was opened for, and goes back to the icon set
+	ApplyGuideDrawing,
+	/// Leaves the guide drawing document without changing the guides
+	CancelGuideDrawing,
+	/// Replaces a guide set of the active document: one icon size's own (`Some`), or the shared one
+	SetGuideShapes { size: Option<f64>, shapes: Vec<GuideShape> },
+	ImportReference {
+		name: Option<String>,
+		svg: Option<String>,
+		raster: Option<Vec<u8>>,
+	},
+	/// Adds a live path operation to the selected layers.
+	AddPathOperation {
+		operation: PathOperation,
+	},
 
 	// Global variables
 	AddVariable {
@@ -200,4 +267,14 @@ pub enum IconSetMessage {
 	CopyCode,
 	Validate,
 	Export,
+}
+
+/// A live path operation the Modify tab adds to the selected layers. Each stays editable in the Properties panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum PathOperation {
+	OffsetPath,
+	Simplify,
+	Smooth,
+	ClosePaths,
+	ReversePaths,
 }

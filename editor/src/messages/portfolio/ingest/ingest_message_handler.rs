@@ -30,6 +30,16 @@ impl MessageHandler<IngestMessage, IngestMessageContext> for IngestMessageHandle
 				multiple: false,
 				action: IngestAction::Import,
 			}),
+			IngestMessage::ImportReference => responses.add(IngestMessage::Browse {
+				filters: vec![TypeFilter::image()],
+				multiple: false,
+				action: IngestAction::Reference,
+			}),
+			IngestMessage::ImportGuide => responses.add(IngestMessage::Browse {
+				filters: vec![TypeFilter::svg()],
+				multiple: false,
+				action: IngestAction::Guide,
+			}),
 			IngestMessage::SetResourceInput {
 				document_id,
 				node_id,
@@ -128,6 +138,25 @@ impl MessageHandler<IngestMessage, IngestMessageContext> for IngestMessageHandle
 					}
 					IngestAction::Open | IngestAction::OpenUnique => None,
 					IngestAction::Import | IngestAction::Paste => Some((None, None)),
+					// A reference gets its own artboard beside the icons, made by the icon set
+					IngestAction::Reference if context.document_open => {
+						let name = path.as_ref().and_then(|path| path.file_stem()).map(|stem| stem.to_string_lossy().into_owned());
+						match data {
+							TransferData::Svg(svg) => responses.add(IconSetMessage::ImportReference { name, svg: Some(svg), raster: None }),
+							TransferData::Raster { data, .. } => responses.add(IconSetMessage::ImportReference { name, svg: None, raster: Some(data) }),
+							_ => unsupported(responses),
+						}
+						return;
+					}
+					IngestAction::Reference => None,
+					IngestAction::Guide => {
+						match data {
+							TransferData::Svg(svg) if context.document_open => responses.add(IconSetMessage::ImportGuideSvg { svg }),
+							TransferData::Svg(_) => {}
+							_ => unsupported(responses),
+						}
+						return;
+					}
 					IngestAction::DropOnCanvas { mouse } => Some((Some(mouse), None)),
 					IngestAction::DropOnLayers { parent, insert_index } => Some((None, Some((parent, insert_index as usize)))),
 				}
@@ -154,6 +183,14 @@ impl MessageHandler<IngestMessage, IngestMessageContext> for IngestMessageHandle
 							content,
 							fresh_identity,
 						});
+						return;
+					}
+					// An icon sheet becomes one icon per group instead of one big drawing
+					TransferData::Svg(svg) if crate::messages::portfolio::icon_set::utility_types::split_icon_sheet(&svg).is_some() => {
+						if place_at_origin {
+							responses.add(PortfolioMessage::NewDocumentWithName { name: name.clone().unwrap_or_default() });
+						}
+						responses.add(IconSetMessage::ImportSheet { name, svg });
 						return;
 					}
 					TransferData::Svg(svg) => {

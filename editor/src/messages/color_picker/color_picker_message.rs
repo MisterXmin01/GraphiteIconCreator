@@ -25,6 +25,8 @@ pub enum ColorPickerMessage {
 	Open { initial_value: FillChoice, allow_none: bool, disabled: bool },
 	/// Clear the picker state. Called by the frontend when the popover closes.
 	Close,
+	/// The open document's named colors, offered as one-click choices in every picker.
+	SetSwatches { swatches: Vec<crate::messages::layout::utility_types::widgets::input_widgets::ColorSwatch> },
 
 	/// Visual sat/val/hue/alpha drag updates from `VisualColorPickersInput`.
 	VisualUpdate { update: VisualColorPickersInputUpdate },
@@ -41,6 +43,8 @@ pub enum ColorPickerMessage {
 	PickPreset { preset: FillChoice },
 	/// Color picked via the browser-native eyedropper. The string is the eyedropper's returned hex code.
 	EyedropperColorCode { code: String },
+	/// One of the document's named colors, picked so the shapes it's applied to stay linked to it.
+	PickSwatch { swatch: crate::messages::layout::utility_types::widgets::input_widgets::ColorSwatch },
 
 	/// Swap the current "new" color with the captured "old" color.
 	SwapNewWithOld,

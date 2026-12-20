@@ -37,6 +37,8 @@ pub struct PenTool {
 pub struct PenOptions {
 	drawing: DrawingToolState,
 	pen_overlay_mode: PenOverlayMode,
+	/// Each click places a sharp point, and dragging doesn't pull out handles, so lines are straight even when a tap wobbles
+	polyline: bool,
 }
 
 impl Default for PenOptions {
@@ -44,6 +46,7 @@ impl Default for PenOptions {
 		Self {
 			drawing: DrawingToolState::new(true),
 			pen_overlay_mode: PenOverlayMode::FrontierHandles,
+			polyline: false,
 		}
 	}
 }
@@ -137,6 +140,7 @@ pub enum PenOptionsUpdate {
 	SwapFillAndStroke,
 	WorkingColorsChanged,
 	OverlayModeType(PenOverlayMode),
+	Polyline(bool),
 }
 
 impl ToolMetadata for PenTool {
@@ -229,6 +233,24 @@ impl LayoutHolder for PenTool {
 
 		widgets.push(
 			RadioInput::new(vec![
+				RadioEntryData::new("curves")
+					.label("Curves")
+					.tooltip_label("Pen")
+					.tooltip_description("Click to place sharp points, or drag to pull out handles for a curve.")
+					.on_update(|_| PenToolMessage::UpdateOptions { options: PenOptionsUpdate::Polyline(false) }.into()),
+				RadioEntryData::new("polyline")
+					.label("Polyline")
+					.tooltip_label("Polyline")
+					.tooltip_description("Every click (or tap) places a sharp point and lines stay straight. Right-click, a long press, or Enter ends the line.")
+					.on_update(|_| PenToolMessage::UpdateOptions { options: PenOptionsUpdate::Polyline(true) }.into()),
+			])
+			.selected_index(Some(self.options.polyline as u32))
+			.widget_instance(),
+		);
+		widgets.push(Separator::new(SeparatorStyle::Section).widget_instance());
+
+		widgets.push(
+			RadioInput::new(vec![
 				RadioEntryData::new("all")
 					.icon("HandleVisibilityAll")
 					.tooltip_label("Show All Handles")
@@ -286,6 +308,10 @@ impl<'a> MessageHandler<ToolMessage, &mut ToolActionMessageContext<'a>> for PenT
 		};
 
 		match options {
+			PenOptionsUpdate::Polyline(polyline) => {
+				self.options.polyline = polyline;
+				responses.add(ToolMessage::UpdateHints);
+			}
 			PenOptionsUpdate::OverlayModeType(overlay_mode_type) => {
 				self.options.pen_overlay_mode = overlay_mode_type;
 				responses.add(OverlaysMessage::Draw);
@@ -2218,6 +2244,10 @@ impl Fsm for PenToolFsmState {
 					move_anchor_with_handles,
 				},
 			) => {
+				// A polyline's points have no handles, so a drag (or a wobbly tap) leaves the point as it was placed
+				if tool_options.polyline {
+					return self;
+				}
 				tool_data.modifiers = tool_data.read_modifiers(input, snap_angle, smoothness_modifier, lock_angle, move_anchor_with_handles);
 
 				let tapped = tool_data.smoothness_tap_or_hold.update(tool_data.modifiers.smoothness_modifier, input.mouse.position);

@@ -586,6 +586,41 @@ impl OverlayContext {
 		self.record(move |overlays| overlays.stroke_path(&bezpath, transform, &color));
 	}
 
+	/// Strokes each path with a 1px hairline. With `behind`, the lines are hidden wherever one of those layers covers them in the render
+	/// the overlays are shown over (its fill and its stroke), so they look drawn behind the artwork.
+	pub fn hairlines(&mut self, paths: Vec<BezPath>, transform: DAffine2, color: &str, behind: Option<Vec<LayerNodeIdentifier>>) {
+		let color = color.to_owned();
+		self.record_resolved(move |overlays, rendered| {
+			let Some(layers) = &behind else {
+				for path in &paths {
+					overlays.stroke_path(path, transform, &color);
+				}
+				return;
+			};
+			overlays.scene.push_viewport_layer(peniko::BlendMode::default(), 1.);
+			for path in &paths {
+				overlays.stroke_path(path, transform, &color);
+			}
+			// Everything the layers cover is cut out of the lines just drawn, and of nothing else
+			overlays.scene.push_viewport_layer(peniko::BlendMode::new(peniko::Mix::Normal, peniko::Compose::DestOut), 1.);
+			for &layer in layers {
+				let Some((layer_to_viewport, targets)) = rendered.layer(layer) else { continue };
+				let scale = layer_to_viewport.matrix2.determinant().abs().sqrt();
+				for target in targets {
+					let ClickTargetType::Path(shape) = target.target_type() else { continue };
+					let path = overlays.push_path(&shape, layer_to_viewport);
+					overlays.scene.fill(peniko::Fill::NonZero, overlays.get_transform(), peniko::Color::BLACK, None, &path);
+					if target.stroke_width() > 0. {
+						let stroke = kurbo::Stroke::new(target.stroke_width() * scale);
+						overlays.scene.stroke(&stroke, overlays.get_transform(), peniko::Color::BLACK, None, &path);
+					}
+				}
+			}
+			overlays.scene.pop_layer();
+			overlays.scene.pop_layer();
+		});
+	}
+
 	/// Fills the area inside the path. Assumes `color` is in gamma space.
 	/// Used by the Pen tool to show the path being closed.
 	pub fn fill_path(&mut self, bezpath: &BezPath, transform: DAffine2, color: &str) {

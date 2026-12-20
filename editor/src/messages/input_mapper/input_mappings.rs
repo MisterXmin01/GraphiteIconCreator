@@ -305,6 +305,21 @@ pub fn input_mappings(zoom_with_scroll: bool, environment: Environment) -> Mappi
 		entry!(KeyDown(Escape); action_dispatch=SplineToolMessage::Confirm),
 		entry!(KeyDown(Enter); action_dispatch=SplineToolMessage::Confirm),
 		//
+		// CornerToolMessage
+		entry!(PointerMove; refresh_keys=[Shift], action_dispatch=CornerToolMessage::PointerMove),
+		entry!(KeyDown(MouseLeft); action_dispatch=CornerToolMessage::PointerDown),
+		entry!(KeyUp(MouseLeft); action_dispatch=CornerToolMessage::PointerUp),
+		entry!(KeyDown(MouseRight); action_dispatch=CornerToolMessage::Abort),
+		entry!(KeyDown(Escape); action_dispatch=CornerToolMessage::Abort),
+		entry!(KeyDown(Delete); action_dispatch=CornerToolMessage::MakeSharp),
+		entry!(KeyDown(Backspace); action_dispatch=CornerToolMessage::MakeSharp),
+		//
+		// TrimToolMessage
+		entry!(PointerMove; action_dispatch=TrimToolMessage::PointerMove),
+		entry!(KeyDown(MouseLeft); action_dispatch=TrimToolMessage::Trim),
+		entry!(KeyDown(MouseRight); action_dispatch=TrimToolMessage::Abort),
+		entry!(KeyDown(Escape); action_dispatch=TrimToolMessage::Abort),
+		//
 		// FillToolMessage
 		entry!(PointerMove; refresh_keys=[Shift], action_dispatch=FillToolMessage::PointerMove),
 		entry!(KeyDown(MouseLeft); action_dispatch=FillToolMessage::FillPrimaryColor),

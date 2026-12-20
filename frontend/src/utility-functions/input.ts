@@ -256,7 +256,34 @@ export function onWheelScroll(e: WheelEvent, editor: EditorWrapper) {
 		e.preventDefault();
 		const modifiers = makeKeyboardModifiersBitfield(e);
 		editor.onWheelScroll(e.clientX, e.clientY, e.buttons, e.deltaX, e.deltaY, e.deltaZ, modifiers, e.timeStamp);
+		return;
 	}
+
+	// In the desktop app, wheel steps over panels arrive from the native side as synthetic pixel-exact events (see `graphiteWheel`),
+	// which browsers never scroll by themselves, so the panel under the pointer is scrolled here, by at most half its height per step
+	if (import.meta.env.MODE === "native" && !e.ctrlKey && e.deltaY !== 0) {
+		const scroller = verticalScroller(e.target || undefined);
+		if (scroller) {
+			e.preventDefault();
+			const lineHeight = 40;
+			const pixels = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * lineHeight : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? e.deltaY * scroller.clientHeight : e.deltaY;
+			const limit = Math.max(scroller.clientHeight * 0.5, lineHeight);
+			scroller.scrollTop += Math.max(-limit, Math.min(limit, pixels));
+		}
+	}
+}
+
+// The nearest element under the pointer, or above it, that can scroll vertically
+function verticalScroller(target: EventTarget | undefined): HTMLElement | undefined {
+	let element = target instanceof Element ? target : undefined;
+	while (element && element !== document.body) {
+		if (element instanceof HTMLElement && element.scrollHeight > element.clientHeight + 1) {
+			const overflow = getComputedStyle(element).overflowY;
+			if (overflow === "auto" || overflow === "scroll") return element;
+		}
+		element = element.parentElement ?? undefined;
+	}
+	return undefined;
 }
 
 // Receives a custom event dispatched when the user begins interactively editing with the text tool.

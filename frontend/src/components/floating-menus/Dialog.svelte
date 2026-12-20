@@ -96,6 +96,10 @@
 		> .floating-menu-container > .floating-menu-content {
 			pointer-events: auto;
 			padding: 0;
+			// Tall dialogs (like Preferences) stay on screen, with only their content scrolling between the fixed header and buttons
+			max-height: calc(100vh - 32px);
+			display: flex;
+			flex-direction: column;
 		}
 
 		.header-area,
@@ -129,6 +133,9 @@
 
 		.content {
 			margin: -4px 0;
+			flex: 1 1 auto;
+			min-height: 0;
+			overflow-y: auto;
 			padding-right: calc(24px + 1px * var(--even-integer-subpixel-expansion-x));
 			padding-bottom: calc(16px + 1px * var(--even-integer-subpixel-expansion-y));
 

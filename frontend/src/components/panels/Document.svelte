@@ -548,11 +548,15 @@
 </script>
 
 <LayoutCol class="document" on:dragover={(e) => e.preventDefault()} on:drop={dropFile}>
-	<LayoutRow class="control-bar" classes={{ "for-graph": $document.graphViewOverlayOpen }} scrollableX={true}>
+	<LayoutRow class="control-bar" classes={{ "for-graph": $document.graphViewOverlayOpen, "two-rows": !$document.graphViewOverlayOpen }}>
 		{#if !$document.graphViewOverlayOpen}
-			<WidgetLayout layout={$document.toolOptionsLayout} layoutTarget="ToolOptions" />
-			<LayoutRow class="spacer" />
-			<WidgetLayout layout={$document.documentBarLayout} layoutTarget="DocumentBar" />
+			<!-- Always two rows: the tool's options, then the document bar, so neither moves when the other grows -->
+			<LayoutRow class="control-bar-row" scrollableX={true}>
+				<WidgetLayout layout={$document.toolOptionsLayout} layoutTarget="ToolOptions" />
+			</LayoutRow>
+			<LayoutRow class="control-bar-row" scrollableX={true}>
+				<WidgetLayout layout={$document.documentBarLayout} layoutTarget="DocumentBar" />
+			</LayoutRow>
 		{:else}
 			<WidgetLayout layout={$document.nodeGraphControlBarLayout} layoutTarget="NodeGraphControlBar" />
 		{/if}
@@ -742,13 +746,23 @@
 			padding-bottom: 0;
 		}
 
+		// Wraps onto more rows instead of scrolling sideways when the panel is too narrow for all its widgets
 		.control-bar {
-			height: 32px;
+			min-height: 32px;
 			flex: 0 0 auto;
+			flex-wrap: wrap;
+			align-items: center;
 			padding: 0 4px; // Padding (instead of margin) is needed for the viewport hole punch on desktop
 			background: var(--color-3-darkgray); // Needed for the viewport hole punch on desktop
 
+			> .widget-span.row {
+				flex-wrap: wrap;
+				flex-shrink: 1;
+				min-width: 0;
+			}
+
 			.spacer {
+				flex: 1 0 40px;
 				min-width: 40px;
 			}
 
@@ -759,6 +773,30 @@
 
 			&.for-graph {
 				justify-content: space-between;
+			}
+
+			&.two-rows {
+				flex-direction: column;
+				flex-wrap: nowrap;
+				align-items: stretch;
+
+				> .control-bar-row {
+					height: 32px;
+					flex: 0 0 32px;
+					align-items: center;
+					flex-wrap: nowrap;
+					// A window too narrow for a whole row lets that row scroll sideways rather than spill into another row
+					scrollbar-width: none;
+
+					> .widget-span.row {
+						flex-wrap: nowrap;
+						flex-shrink: 0;
+					}
+
+					> .widget-span > .field-input {
+						min-width: 80px;
+					}
+				}
 			}
 		}
 

@@ -1,6 +1,6 @@
 use crate::messages::color_picker::color_picker_message::{HsvChannel, RgbChannel};
 use crate::messages::layout::utility_types::widget_prelude::*;
-use crate::messages::layout::utility_types::widgets::input_widgets::{ColorPresetsInputUpdate, SliderInputUpdate, SliderMarker, VisualColorPickersInputUpdate};
+use crate::messages::layout::utility_types::widgets::input_widgets::{ColorPresetsInputUpdate, ColorSwatch, SliderInputUpdate, SliderMarker, VisualColorPickersInputUpdate};
 use crate::messages::prelude::*;
 use graphene_std::Color;
 use graphene_std::color::SRGBA8;
@@ -39,6 +39,9 @@ pub struct ColorPickerMessageHandler {
 
 	allow_none: bool,
 	disabled: bool,
+
+	/// The open document's palette and color variables
+	swatches: Vec<ColorSwatch>,
 }
 
 impl Default for ColorPickerMessageHandler {
@@ -64,6 +67,7 @@ impl Default for ColorPickerMessageHandler {
 			active_marker_is_midpoint: false,
 			allow_none: true,
 			disabled: false,
+			swatches: Vec::new(),
 		}
 	}
 }
@@ -72,6 +76,9 @@ impl Default for ColorPickerMessageHandler {
 impl MessageHandler<ColorPickerMessage, ()> for ColorPickerMessageHandler {
 	fn process_message(&mut self, message: ColorPickerMessage, responses: &mut VecDeque<Message>, _context: ()) {
 		match message {
+			ColorPickerMessage::SetSwatches { swatches } => {
+				self.swatches = swatches;
+			}
 			ColorPickerMessage::Open { initial_value, allow_none, disabled } => {
 				self.allow_none = allow_none;
 				self.disabled = disabled;
@@ -198,6 +205,15 @@ impl MessageHandler<ColorPickerMessage, ()> for ColorPickerMessageHandler {
 			}
 			ColorPickerMessage::EyedropperColorCode { code } => {
 				let Some(color) = parse_css_color(&code) else { return };
+				responses.add(FrontendMessage::ColorPickerStartHistoryTransaction);
+				self.adopt_color(color);
+				self.emit_color(responses);
+				self.send_layouts(responses);
+			}
+			ColorPickerMessage::PickSwatch { swatch } => {
+				let Some(color) = parse_css_color(&swatch.color) else { return };
+				// Noted before the color reaches the shapes, so the ones it changes get linked to the named color
+				responses.add(IconSetMessage::SwatchPicked { swatch });
 				responses.add(FrontendMessage::ColorPickerStartHistoryTransaction);
 				self.adopt_color(color);
 				self.emit_color(responses);
@@ -814,12 +830,14 @@ impl ColorPickerMessageHandler {
 			ColorPresetsInput::default()
 				.disabled(self.disabled)
 				.show_none_option(self.allow_none && self.gradient.is_none())
+				.swatches(self.swatches.clone())
 				.on_update(|update: &ColorPresetsInputUpdate| match update {
 					ColorPresetsInputUpdate::Preset(fill_choice) => ColorPickerMessage::PickPreset {
 						preset: FillChoice::from(fill_choice),
 					}
 					.into(),
 					ColorPresetsInputUpdate::EyedropperColorCode(code) => ColorPickerMessage::EyedropperColorCode { code: code.clone() }.into(),
+					ColorPresetsInputUpdate::Swatch(swatch) => ColorPickerMessage::PickSwatch { swatch: swatch.clone() }.into(),
 				})
 				.widget_instance(),
 		]));

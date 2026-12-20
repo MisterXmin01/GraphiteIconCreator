@@ -270,6 +270,14 @@ unsafe extern "system" fn main_window_handle_message(hwnd: HWND, msg: u32, wpara
 			let _ = unsafe { DestroyWindow(handle.helper) };
 		}
 
+		// A precision touchpad's pinch arrives as a wheel message flagged with Control in its own key state, without the Control key
+		// being down, so winit doesn't see it. It's noted here, before winit turns the message into a wheel event, so it zooms.
+		WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+			const MK_CONTROL: usize = 0x0008;
+			let control = wparam.0 & MK_CONTROL != 0;
+			crate::input::WHEEL_WITH_CONTROL.store(control, std::sync::atomic::Ordering::Relaxed);
+		}
+
 		_ => {}
 	}
 

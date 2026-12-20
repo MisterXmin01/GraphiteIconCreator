@@ -2293,15 +2293,16 @@ impl<'a> MessageHandler<NodeGraphMessage, NodeGraphMessageContext<'a>> for NodeG
 				if network_interface.transaction_status() == TransactionStatus::Finished {
 					responses.add(DocumentMessage::AddTransaction);
 				}
-				responses.add(NodeGraphMessage::SetLocked {
-					node_id,
-					network_path: network_path.clone(),
-					locked,
-				});
-				responses.add(NodeGraphMessage::SetLockedOrVisibilitySideEffects {
-					node_ids: vec![node_id],
-					network_path,
-				});
+				// Toggling a layer that's part of a multi-layer selection sets the whole selection the same way
+				let node_ids = selection_wide_targets(network_interface, node_id, &network_path);
+				for &node_id in &node_ids {
+					responses.add(NodeGraphMessage::SetLocked {
+						node_id,
+						network_path: network_path.clone(),
+						locked,
+					});
+				}
+				responses.add(NodeGraphMessage::SetLockedOrVisibilitySideEffects { node_ids, network_path });
 			}
 			NodeGraphMessage::SetLocked { node_id, network_path, locked } => {
 				network_interface.set_locked(&node_id, &network_path, locked);
@@ -2355,15 +2356,16 @@ impl<'a> MessageHandler<NodeGraphMessage, NodeGraphMessageContext<'a>> for NodeG
 				if network_interface.transaction_status() == TransactionStatus::Finished {
 					responses.add(DocumentMessage::AddTransaction);
 				}
-				responses.add(NodeGraphMessage::SetVisibility {
-					node_id,
-					network_path: network_path.clone(),
-					visible,
-				});
-				responses.add(NodeGraphMessage::SetLockedOrVisibilitySideEffects {
-					node_ids: vec![node_id],
-					network_path,
-				});
+				// Toggling a layer that's part of a multi-layer selection sets the whole selection the same way
+				let node_ids = selection_wide_targets(network_interface, node_id, &network_path);
+				for &node_id in &node_ids {
+					responses.add(NodeGraphMessage::SetVisibility {
+						node_id,
+						network_path: network_path.clone(),
+						visible,
+					});
+				}
+				responses.add(NodeGraphMessage::SetLockedOrVisibilitySideEffects { node_ids, network_path });
 			}
 			NodeGraphMessage::SetPinned { node_id, pinned } => {
 				network_interface.set_pinned(&node_id, selection_network_path, pinned);
@@ -3913,4 +3915,14 @@ fn add_export_at(export_index: usize) -> NodeGraphMessage {
 	} else {
 		NodeGraphMessage::AddSecondaryExport
 	}
+}
+
+/// The layers a lock or visibility toggle on `node_id` applies to: every selected layer when it's one of several selected, otherwise only itself
+fn selection_wide_targets(network_interface: &NodeNetworkInterface, node_id: NodeId, network_path: &[NodeId]) -> Vec<NodeId> {
+	if !network_path.is_empty() {
+		return vec![node_id];
+	}
+	let metadata = network_interface.document_metadata();
+	let selected: Vec<NodeId> = network_interface.selected_nodes().selected_layers(metadata).map(|layer| layer.to_node()).collect();
+	if selected.len() > 1 && selected.contains(&node_id) { selected } else { vec![node_id] }
 }

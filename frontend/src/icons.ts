@@ -1036,6 +1036,9 @@ const ICON_24X24_TOOLS = {
 	VectorFreehandTool: { svg: VectorFreehandTool, size: 24 },
 	VectorLineTool: { svg: VectorLineTool, size: 24 },
 	VectorPathTool: { svg: VectorPathTool, size: 24 },
+	VectorCornerTool: { svg: VectorCornerTool, size: 24 },
+	VectorTrimTool: { svg: VectorTrimTool, size: 24 },
+	VectorPolylineTool: { svg: VectorPolylineTool, size: 24 },
 	VectorPenTool: { svg: VectorPenTool, size: 24 },
 	VectorPolygonTool: { svg: VectorPolygonTool, size: 24 },
 	VectorRectangleTool: { svg: VectorRectangleTool, size: 24 },
@@ -1045,6 +1048,9 @@ const ICON_24X24_TOOLS = {
 
 // Other graphics
 import GraphiteLogotype from "/../branding/assets/graphite-logotype.svg";
+import VectorCornerTool from "/src/assets/tools/vector-corner-tool.svg?raw";
+import VectorPolylineTool from "/src/assets/tools/vector-polyline-tool.svg?raw";
+import VectorTrimTool from "/src/assets/tools/vector-trim-tool.svg?raw";
 
 // All icons
 const ICON_LIST = {

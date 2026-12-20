@@ -410,6 +410,8 @@ pub enum ToolType {
 
 	// Vector tool group
 	Path,
+	Corner,
+	Trim,
 	Pen,
 	Freehand,
 	Spline,
@@ -461,6 +463,8 @@ fn list_tools_in_groups() -> Vec<Vec<ToolRole>> {
 		vec![
 			// Vector tool group
 			ToolRole::Normal(Box::<path_tool::PathTool>::default()),
+			ToolRole::Normal(Box::<corner_tool::CornerTool>::default()),
+			ToolRole::Normal(Box::<trim_tool::TrimTool>::default()),
 			ToolRole::Normal(Box::<pen_tool::PenTool>::default()),
 			ToolRole::Normal(Box::<freehand_tool::FreehandTool>::default()),
 			ToolRole::Normal(Box::<spline_tool::SplineTool>::default()),
@@ -512,6 +516,8 @@ pub fn tool_message_to_tool_type(tool_message: &ToolMessage) -> ToolType {
 
 		// Vector tool group
 		ToolMessage::Path(_) => ToolType::Path,
+		ToolMessage::Corner(_) => ToolType::Corner,
+		ToolMessage::Trim(_) => ToolType::Trim,
 		ToolMessage::Pen(_) => ToolType::Pen,
 		ToolMessage::Freehand(_) => ToolType::Freehand,
 		ToolMessage::Spline(_) => ToolType::Spline,
@@ -541,6 +547,8 @@ pub fn tool_type_to_activate_tool_message(tool_type: ToolType) -> ToolMessageDis
 
 		// Vector tool group
 		ToolType::Path => ToolMessageDiscriminant::ActivateToolPath,
+		ToolType::Corner => ToolMessageDiscriminant::ActivateToolCorner,
+		ToolType::Trim => ToolMessageDiscriminant::ActivateToolTrim,
 		ToolType::Pen => ToolMessageDiscriminant::ActivateToolPen,
 		ToolType::Freehand => ToolMessageDiscriminant::ActivateToolFreehand,
 		ToolType::Spline => ToolMessageDiscriminant::ActivateToolSpline,

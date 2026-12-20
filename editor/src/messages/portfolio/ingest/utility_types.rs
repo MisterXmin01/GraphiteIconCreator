@@ -32,6 +32,10 @@ pub enum IngestAction {
 	Open,
 	OpenUnique,
 	Import,
+	/// Imported as a reference picture for the icon set: shown half see-through and locked, and left out of every icon operation
+	Reference,
+	/// An SVG whose outlines become guide geometry for the icon set
+	Guide,
 	Paste,
 	DropOnCanvas {
 		mouse: (f64, f64),
@@ -182,6 +186,13 @@ impl TypeFilter {
 		Self {
 			name: "Image".into(),
 			types: ImageFormat::all().filter(ImageFormat::reading_enabled).map(DataType::Raster).collect(),
+		}
+	}
+
+	pub fn svg() -> Self {
+		Self {
+			name: "SVG".into(),
+			types: vec![DataType::Svg],
 		}
 	}
 

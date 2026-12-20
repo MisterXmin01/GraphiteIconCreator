@@ -756,6 +756,334 @@ fn round_subpath_corners(subpath: &BezPath, radius: f64, roundness: f64, edge_le
 	Some(rounded)
 }
 
+/// The attribute where Corner Styles records each corner it found, in the content's own space and in corner order, as [`CORNER_SITE_STRIDE`] numbers per corner.
+/// The Corner tool reads it back to draw the corners it can select.
+pub const ATTR_CORNER_SITES: &str = "corner_sites";
+
+/// How a single corner is shaped by the Corner Styles node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CornerStyle {
+	Sharp,
+	Round,
+	Chamfer,
+	Smooth,
+	Inverted,
+}
+
+impl CornerStyle {
+	pub const ALL: [CornerStyle; 5] = [CornerStyle::Sharp, CornerStyle::Round, CornerStyle::Chamfer, CornerStyle::Smooth, CornerStyle::Inverted];
+
+	pub fn from_code(code: f64) -> Self {
+		match code.round() as i64 {
+			1 => Self::Round,
+			2 => Self::Chamfer,
+			3 => Self::Smooth,
+			4 => Self::Inverted,
+			_ => Self::Sharp,
+		}
+	}
+
+	pub fn code(self) -> f64 {
+		match self {
+			Self::Sharp => 0.,
+			Self::Round => 1.,
+			Self::Chamfer => 2.,
+			Self::Smooth => 3.,
+			Self::Inverted => 4.,
+		}
+	}
+
+	pub fn label(self) -> &'static str {
+		match self {
+			Self::Sharp => "Sharp",
+			Self::Round => "Round",
+			Self::Chamfer => "Chamfer",
+			Self::Smooth => "Smooth",
+			Self::Inverted => "Inverted",
+		}
+	}
+}
+
+/// The settings of the Corner Styles node: a style and radius for every corner, by index, with a fallback for the corners not listed.
+/// Stored as a flat list of `corner, style, radius` triples, where corner `-1` is the fallback.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CornerSettings {
+	pub fallback: Option<(CornerStyle, f64)>,
+	pub corners: Vec<(usize, CornerStyle, f64)>,
+}
+
+impl CornerSettings {
+	pub fn from_numbers(numbers: &[f64]) -> Self {
+		let mut settings = Self::default();
+		for triple in numbers.chunks_exact(3) {
+			let (style, radius) = (CornerStyle::from_code(triple[1]), triple[2].max(0.));
+			if triple[0] < 0. {
+				settings.fallback = Some((style, radius));
+			} else {
+				settings.set(triple[0].round() as usize, style, radius);
+			}
+		}
+		settings
+	}
+
+	pub fn to_numbers(&self) -> Vec<f64> {
+		let mut numbers = Vec::new();
+		if let Some((style, radius)) = self.fallback {
+			numbers.extend([-1., style.code(), radius]);
+		}
+		let mut corners = self.corners.clone();
+		corners.sort_by_key(|&(corner, ..)| corner);
+		for (corner, style, radius) in corners {
+			numbers.extend([corner as f64, style.code(), radius]);
+		}
+		numbers
+	}
+
+	/// The style and radius of one corner, which is sharp unless it or the fallback says otherwise
+	pub fn get(&self, corner: usize) -> (CornerStyle, f64) {
+		self.corners
+			.iter()
+			.find(|&&(index, ..)| index == corner)
+			.map(|&(_, style, radius)| (style, radius))
+			.or(self.fallback)
+			.unwrap_or((CornerStyle::Sharp, 0.))
+	}
+
+	pub fn set(&mut self, corner: usize, style: CornerStyle, radius: f64) {
+		self.corners.retain(|&(index, ..)| index != corner);
+		self.corners.push((corner, style, radius.max(0.)));
+	}
+}
+
+/// Where the corners of these subpaths are: the anchors where a path turns by more than `min_angle_threshold` radians, in path order.
+/// The ends of open paths are not corners.
+pub fn corner_anchor_sites(subpaths: &[BezPath], min_angle_threshold: f64) -> Vec<DVec2> {
+	corner_anchors(subpaths, min_angle_threshold).into_iter().map(|corner| corner.position).collect()
+}
+
+/// A corner the Corner Styles node can shape: where it sits, which way its rounding side lies, and how sharp it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CornerAnchor {
+	pub position: DVec2,
+	/// Unit direction from the corner into the side it gets rounded on, halfway between its two edges
+	pub inward: DVec2,
+	/// The interior angle between its two edges, in radians
+	pub angle: f64,
+}
+
+/// How many numbers each corner takes up in [`ATTR_CORNER_SITES`]: position x, y, inward x, y (in the content's own space), and the angle
+pub const CORNER_SITE_STRIDE: usize = 5;
+
+/// The corners of these subpaths, in the order Corner Styles numbers them.
+pub fn corner_anchors(subpaths: &[BezPath], min_angle_threshold: f64) -> Vec<CornerAnchor> {
+	let mut corners = Vec::new();
+	for subpath in subpaths {
+		let closed = matches!(subpath.elements().last(), Some(PathEl::ClosePath));
+		let segments: Vec<PathSeg> = subpath.segments().collect();
+		let count = segments.len();
+		let anchor_count = if closed { count } else { count + 1 };
+		if count == 0 {
+			continue;
+		}
+		for anchor in 0..anchor_count {
+			let Some(angle) = corner_turn(&segments, closed, anchor, min_angle_threshold) else { continue };
+			let arriving = segments[(anchor + count - 1) % count].tangent_at_end().try_normalize().unwrap_or_default();
+			let leaving = segments[anchor % count].tangent_at_start().try_normalize().unwrap_or_default();
+			let inward = (leaving - arriving).try_normalize().unwrap_or(leaving.perp());
+			corners.push(CornerAnchor {
+				position: point_to_dvec2(segments[anchor % count].start()),
+				inward,
+				angle,
+			});
+		}
+	}
+	corners
+}
+
+/// The interior angle at a subpath's anchor if it's a corner, or `None` for a smooth or nearly straight join or an open path's end
+fn corner_turn(segments: &[PathSeg], closed: bool, anchor: usize, min_angle_threshold: f64) -> Option<f64> {
+	let count = segments.len();
+	if !closed && (anchor == 0 || anchor == count) {
+		return None;
+	}
+	let arriving = segments[(anchor + count - 1) % count].tangent_at_end().try_normalize()?;
+	let leaving = segments[anchor % count].tangent_at_start().try_normalize()?;
+	let theta = PI - arriving.angle_to(leaving).abs();
+	(theta < PI - min_angle_threshold && theta > 1e-6).then_some(theta)
+}
+
+/// Shapes each corner of a subpath by its own style and radius, numbering the corners from `first_corner`.
+/// Returns the shaped subpath, or `None` when nothing changes, and how many corners it has.
+fn style_subpath_corners(subpath: &BezPath, first_corner: usize, settings: &CornerSettings, min_angle_threshold: f64) -> (Option<BezPath>, usize) {
+	let closed = matches!(subpath.elements().last(), Some(PathEl::ClosePath));
+	let segments: Vec<PathSeg> = subpath.segments().collect();
+	let count = segments.len();
+	if count == 0 {
+		return (None, 0);
+	}
+	let anchor_count = if closed { count } else { count + 1 };
+	let previous_segment = |anchor: usize| (anchor + count - 1) % count;
+	let lengths: Vec<f64> = segments.iter().map(|segment| segment.arclen(DEFAULT_ACCURACY)).collect();
+
+	// Each anchor's corner: its style, how far back along both segments it's cut, and its interior angle
+	let mut corner_number = first_corner;
+	let mut corners_found = 0;
+	let cuts: Vec<Option<(CornerStyle, f64, f64)>> = (0..anchor_count)
+		.map(|anchor| {
+			let theta = corner_turn(&segments, closed, anchor, min_angle_threshold)?;
+			let (style, radius) = settings.get(corner_number);
+			corner_number += 1;
+			corners_found += 1;
+			if style == CornerStyle::Sharp || radius <= 0. {
+				return None;
+			}
+			// The tangent distance of a circle of this radius touching both edges, so every style cuts the same footprint
+			let mut distance = radius / (theta / 2.).tan();
+			// A smooth corner eases in from the edges, so it starts further back to look as full as a round one of the same radius
+			if style == CornerStyle::Smooth {
+				distance *= 2.;
+			}
+			// Neighboring corners never overlap: each takes at most half of the shorter edge
+			let shorter_length = lengths[previous_segment(anchor)].min(lengths[anchor % count]);
+			Some((style, distance.min(shorter_length * 0.5).max(1e-3), theta))
+		})
+		.collect();
+	if cuts.iter().all(Option::is_none) {
+		return (None, corners_found);
+	}
+
+	let trimmed: Vec<PathSeg> = segments
+		.iter()
+		.zip(&lengths)
+		.enumerate()
+		.map(|(index, (&segment, &length))| {
+			let start_cut = cuts[index].map_or(0., |(_, distance, _)| distance);
+			let end_cut = cuts[(index + 1) % anchor_count].map_or(0., |(_, distance, _)| distance);
+			if (start_cut == 0. && end_cut == 0.) || length <= 0. {
+				return segment;
+			}
+			let start_t = if start_cut > 0. { eval_pathseg_euclidean(segment, start_cut / length, DEFAULT_ACCURACY) } else { 0. };
+			let end_t = if end_cut > 0. { eval_pathseg_euclidean(segment, 1. - end_cut / length, DEFAULT_ACCURACY) } else { 1. };
+			segment.subsegment(start_t..end_t.max(start_t))
+		})
+		.collect();
+
+	// Joins the trimmed segment arriving at a corner to the one leaving it, in the corner's style
+	let corner_join = |path: &mut BezPath, arriving: PathSeg, leaving: PathSeg, anchor_point: DVec2, (style, distance, theta): (CornerStyle, f64, f64)| {
+		let (start, end) = (point_to_dvec2(arriving.end()), point_to_dvec2(leaving.start()));
+		let fallback = (end - start).normalize_or_zero();
+		let arriving_direction = { let t = arriving.tangent_at_end(); DVec2::new(t.x, t.y).try_normalize().unwrap_or(fallback) };
+		let leaving_direction = { let t = leaving.tangent_at_start(); DVec2::new(t.x, t.y).try_normalize().unwrap_or(fallback) };
+		match style {
+			CornerStyle::Sharp | CornerStyle::Chamfer => path.line_to(dvec2_to_point(end)),
+			CornerStyle::Round => {
+				// A circular arc of the radius that fits this cut, turning through the angle the path turns
+				let radius = distance * (theta / 2.).tan();
+				let handle = 4. / 3. * ((PI - theta) / 4.).tan() * radius;
+				path.curve_to(dvec2_to_point(start + arriving_direction * handle), dvec2_to_point(end - leaving_direction * handle), dvec2_to_point(end));
+			}
+			CornerStyle::Smooth => {
+				// Both handles reach the old corner, so the curve leaves each edge with no bend at all and only gradually tightens,
+				// a continuous (curvature-matched, spline-like) transition instead of a circular arc that bends at once
+				let handle = distance;
+				path.curve_to(dvec2_to_point(start + arriving_direction * handle), dvec2_to_point(end - leaving_direction * handle), dvec2_to_point(end));
+			}
+			CornerStyle::Inverted => {
+				// A scoop: a circular arc centered on the old corner, curving into the shape
+				let (from, to) = (start - anchor_point, end - anchor_point);
+				let sweep = from.angle_to(to);
+				let radius = from.length().max(to.length());
+				let handle = 4. / 3. * (sweep.abs() / 4.).tan() * radius;
+				let rotate = |vector: DVec2| if sweep >= 0. { vector.perp() } else { -vector.perp() };
+				let start_tangent = rotate(from.normalize_or_zero());
+				let end_tangent = rotate(to.normalize_or_zero());
+				path.curve_to(dvec2_to_point(start + start_tangent * handle), dvec2_to_point(end - end_tangent * handle), dvec2_to_point(end));
+			}
+		}
+	};
+
+	let anchor_position = |anchor: usize| point_to_dvec2(segments[anchor % count].start());
+	let mut styled = BezPath::new();
+	styled.move_to(if cuts[0].is_some() { trimmed[count - 1].end() } else { trimmed[0].start() });
+	if let Some(cut) = cuts[0] {
+		corner_join(&mut styled, trimmed[count - 1], trimmed[0], anchor_position(0), cut);
+	}
+	for index in 0..count {
+		styled.push(trimmed[index].as_path_el());
+		if index + 1 < count
+			&& let Some(cut) = cuts[index + 1]
+		{
+			corner_join(&mut styled, trimmed[index], trimmed[index + 1], anchor_position(index + 1), cut);
+		}
+	}
+	if closed {
+		styled.close_path();
+	}
+	(Some(styled), corners_found)
+}
+
+/// Shapes every sharp corner of vector paths by its own style: left sharp, rounded with a circular arc, cut straight across, eased with a smooth curve, or scooped inward.
+/// Corners are numbered in path order. The Corner tool edits the settings, picking corners on the canvas.
+#[node_macro::node(category("Vector: Path"), icon("NodeRoundCorners"), path(core_types::vector))]
+fn corner_styles<V: MapVectorItems + Send>(
+	_: impl Ctx,
+	/// The vector paths whose corners are shaped.
+	#[implementations(Graphic, Vector)]
+	source: Item<V>,
+	/// Corner, style and radius triples. Corner -1 is the fallback for corners not listed. Styles: 0 sharp, 1 round, 2 chamfer, 3 smooth, 4 inverted.
+	settings: List<f64>,
+	/// How sharply a path must turn at an anchor for it to count as a corner.
+	#[unit("°")]
+	#[range]
+	#[hard(0..180)]
+	#[default(5.)]
+	min_angle_threshold: Item<f64>,
+) -> Item<V> {
+	let numbers: Vec<f64> = settings.iter_element_values().copied().collect();
+	let settings = CornerSettings::from_numbers(&numbers);
+	let min_angle_threshold = min_angle_threshold.element().to_radians();
+	V::map_vector_items(source, |source| {
+		let source_transform: DAffine2 = source.attribute_cloned_or_default(ATTR_TRANSFORM);
+		if !source_transform.matrix2.determinant().is_normal() {
+			return source;
+		}
+		let source_transform_inverse = source_transform.inverse();
+		let source_paths = shared_paths_from_item_attributes(&source);
+		let (source, mut attributes) = source.into_parts();
+
+		let mut styled_subpaths = Vec::new();
+		let mut sites = Vec::new();
+		let mut first_corner = 0;
+		for bezpath in source.stroke_bezpath_iter(&source_paths) {
+			// Radii are measured after the transform, so scaling a layer doesn't scale its corners
+			let mut document_bezpath = bezpath.clone();
+			document_bezpath.apply_affine(Affine::new(source_transform.to_cols_array()));
+			for corner in corner_anchors(std::slice::from_ref(&document_bezpath), min_angle_threshold) {
+				let local = source_transform_inverse.transform_point2(corner.position);
+				let inward = source_transform_inverse.transform_vector2(corner.inward);
+				sites.extend([local.x, local.y, inward.x, inward.y, corner.angle]);
+			}
+
+			let (styled, corners) = style_subpath_corners(&document_bezpath, first_corner, &settings, min_angle_threshold);
+			first_corner += corners;
+			match styled {
+				Some(mut styled) => {
+					styled.apply_affine(Affine::new(source_transform_inverse.to_cols_array()));
+					styled_subpaths.push(styled);
+				}
+				None => styled_subpaths.push(bezpath),
+			}
+		}
+
+		let (mut result, mut result_paths) = (Vector::default(), List::new());
+		result.append_bezpaths(&mut result_paths, &styled_subpaths);
+		attributes.set_paths(result_paths);
+		let mut item = Item::from_parts(result, attributes);
+		item.set_attribute(ATTR_CORNER_SITES, sites);
+		item
+	})
+}
+
 /// Joins points lying within a distance of each other into one, connecting the paths they belong to.
 #[node_macro::node(category("Vector: Path"), icon("NodeWeld"), path(core_types::vector))]
 fn weld<V: MapVectorItems + Send + Sync + 'static>(

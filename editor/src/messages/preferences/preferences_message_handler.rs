@@ -14,6 +14,8 @@ pub struct PreferencesMessageContext<'a> {
 #[derive(Debug, PartialEq, Clone, serde::Serialize, serde::Deserialize, ExtractField)]
 #[serde(default)]
 pub struct PreferencesMessageHandler {
+	/// Stored under a new name so preferences saved before Directional became the default start from it
+	#[serde(rename = "drag_selection_mode")]
 	pub selection_mode: SelectionMode,
 	pub zoom_with_scroll: bool,
 	pub brush_tool: bool,
@@ -21,6 +23,8 @@ pub struct PreferencesMessageHandler {
 	pub viewport_zoom_wheel_rate: f64,
 	pub ui_scale: f64,
 	pub input_mode: InputMode,
+	/// Opens an on-screen keyboard when a text or number field is tapped with a finger
+	pub touch_keyboard: bool,
 	pub disable_ui_acceleration: bool,
 	pub save_with_history: bool,
 	/// This person's id across documents. A decimal string, since the browser's JSON loses 64-bit precision.
@@ -49,13 +53,14 @@ impl PreferencesMessageHandler {
 impl Default for PreferencesMessageHandler {
 	fn default() -> Self {
 		Self {
-			selection_mode: SelectionMode::Touched,
+			selection_mode: SelectionMode::Directional,
 			zoom_with_scroll: matches!(MappingVariant::default(), MappingVariant::ZoomWithScroll),
 			brush_tool: false,
 			graph_wire_style: WireStyle::default(),
 			viewport_zoom_wheel_rate: VIEWPORT_ZOOM_WHEEL_RATE,
 			ui_scale: UI_SCALE_DEFAULT,
 			input_mode: InputMode::Auto,
+			touch_keyboard: false,
 			disable_ui_acceleration: true, // TODO: Set this back to false once we have ui acceleration working more reliably
 			save_with_history: false,
 			user_id: crate::application::generate_uuid(),
@@ -95,6 +100,7 @@ impl MessageHandler<PreferencesMessage, PreferencesMessageContext<'_>> for Prefe
 				});
 				responses.add(FrontendMessage::UpdateUIScale { scale: self.ui_scale });
 				responses.add(FrontendMessage::UpdateInputMode { mode: self.input_mode });
+				responses.add(FrontendMessage::UpdateTouchKeyboard { enabled: self.touch_keyboard });
 				responses.add(ToolMessage::RefreshToolShelf);
 			}
 			PreferencesMessage::ResetToDefaults => {
@@ -141,6 +147,10 @@ impl MessageHandler<PreferencesMessage, PreferencesMessageContext<'_>> for Prefe
 			PreferencesMessage::InputMode { mode } => {
 				self.input_mode = mode;
 				responses.add(FrontendMessage::UpdateInputMode { mode });
+			}
+			PreferencesMessage::TouchKeyboard { enabled } => {
+				self.touch_keyboard = enabled;
+				responses.add(FrontendMessage::UpdateTouchKeyboard { enabled });
 			}
 			PreferencesMessage::DisableUIAcceleration { disable_ui_acceleration } => {
 				self.disable_ui_acceleration = disable_ui_acceleration;

@@ -46,6 +46,12 @@ pub enum DocumentMessage {
 		axis: AlignAxis,
 		aggregate: AlignAggregate,
 	},
+	/// Lines up each selected layer's edge (or center) on the given axis with a point, in viewport space.
+	AlignSelectedLayersTo {
+		axis: AlignAxis,
+		aggregate: AlignAggregate,
+		target: DVec2,
+	},
 	RemoveArtboards,
 	ClearLayersPanel,
 	CreateEmptyFolder,

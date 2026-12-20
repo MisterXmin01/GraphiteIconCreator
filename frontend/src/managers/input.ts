@@ -21,6 +21,7 @@ import {
 	onPointerLockChange,
 	updateDirectInput,
 } from "/src/utility-functions/input";
+import { installTouchLongPress } from "/src/utility-functions/touch-long-press";
 import type { EditorWrapper } from "/wrapper/pkg/graphite_wasm_wrapper";
 
 type EventName = keyof HTMLElementEventMap | keyof WindowEventHandlersEventMap | "modifyinputfield" | "pointerlockchange" | "pointerlockerror";
@@ -54,6 +55,7 @@ const listeners: Listener[] = [
 ];
 
 let subscriptionsRouter: SubscriptionsRouter | undefined = undefined;
+let uninstallTouchLongPress: (() => void) | undefined = undefined;
 let editorWrapper: EditorWrapper | undefined = undefined;
 let dialogStore: DialogStore | undefined = undefined;
 let portfolioStore: PortfolioStore | undefined = undefined;
@@ -76,8 +78,25 @@ export function createInputManager(subscriptions: SubscriptionsRouter, editor: E
 
 	// Add event bindings for the lifetime of the application
 	listeners.forEach(({ target, eventName, action, options }) => target.addEventListener(eventName, action, options));
+	uninstallTouchLongPress = installTouchLongPress();
 
 	updateDirectInput(editor);
+
+	// Desktop app only: the native side delivers wheel steps over the interface here, already in pixels (positive scrolls down),
+	// since the embedded browser's own wheel scrolling misreads them and jumps panels to their end
+	if (import.meta.env.MODE === "native") {
+		Object.assign(window, {
+			graphiteWheel: (physicalX: number, physicalY: number, deltaX: number, deltaY: number, shiftKey: boolean, ctrlKey: boolean) => {
+				// The native side measures in physical pixels, and the page in CSS pixels, which differ by the display scaling (and UI scale)
+				const ratio = window.devicePixelRatio || 1;
+				const [x, y] = [physicalX / ratio, physicalY / ratio];
+				const target = document.elementFromPoint(x, y) || window;
+				const [dx, dy] = shiftKey && deltaX === 0 ? [deltaY / ratio, 0] : [deltaX / ratio, deltaY / ratio];
+				const init = { bubbles: true, cancelable: true, clientX: x, clientY: y, deltaX: dx, deltaY: dy, deltaMode: WheelEvent.DOM_DELTA_PIXEL, shiftKey, ctrlKey };
+				target.dispatchEvent(new WheelEvent("wheel", init));
+			},
+		});
+	}
 
 	// Focus the app container
 	const app = window.document.querySelector("[data-app-container]");
@@ -93,6 +112,8 @@ export function destroyInputManager() {
 
 	// Remove event bindings after the lifetime of the application (or on hot-module replacement during development)
 	listeners.forEach(({ target, eventName, action, options }) => target.removeEventListener(eventName, action, options));
+	uninstallTouchLongPress?.();
+	uninstallTouchLongPress = undefined;
 }
 
 // Self-accepting HMR: tear down the old instance and re-create with the new module's code

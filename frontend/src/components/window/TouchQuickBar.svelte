@@ -9,8 +9,6 @@
 		{ name: "Ctrl", bit: 1 << 2 },
 		{ name: "Alt", bit: 1 << 1 },
 	];
-	const LONG_PRESS_MS = 500;
-	const LONG_PRESS_TOLERANCE = 10;
 
 	let held = 0;
 	// A tap holds a modifier for the next gesture; a double tap locks it until tapped again
@@ -37,42 +35,11 @@
 		if (held & ~locked) setTimeout(() => (held &= locked), 0);
 	}
 
-	// Long-pressing opens the menu a right click would, such as a tool's flyout or a layer's context menu
-	let pressTimer: ReturnType<typeof setTimeout> | undefined;
-	let pressStart: { x: number; y: number } | undefined;
-	function pointerDown(e: PointerEvent) {
-		if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
-		pressStart = { x: e.clientX, y: e.clientY };
-		const target = e.target;
-		clearTimeout(pressTimer);
-		pressTimer = setTimeout(() => {
-			if (!(target instanceof Element) || !pressStart) return;
-			target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: pressStart.x, clientY: pressStart.y, button: 2 }));
-			pressStart = undefined;
-		}, LONG_PRESS_MS);
-	}
-	function pointerMove(e: PointerEvent) {
-		if (pressStart && Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) > LONG_PRESS_TOLERANCE) cancelPress();
-	}
-	function cancelPress() {
-		clearTimeout(pressTimer);
-		pressStart = undefined;
-	}
-
 	onMount(() => {
-		window.addEventListener("pointerdown", pointerDown, true);
-		window.addEventListener("pointermove", pointerMove, true);
-		window.addEventListener("pointerup", cancelPress, true);
-		window.addEventListener("pointercancel", cancelPress, true);
 		window.addEventListener("pointerup", releaseOneShot);
 	});
 	onDestroy(() => {
-		window.removeEventListener("pointerdown", pointerDown, true);
-		window.removeEventListener("pointermove", pointerMove, true);
-		window.removeEventListener("pointerup", cancelPress, true);
-		window.removeEventListener("pointercancel", cancelPress, true);
 		window.removeEventListener("pointerup", releaseOneShot);
-		cancelPress();
 		setOnScreenModifiers(0);
 	});
 
